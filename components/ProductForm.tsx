@@ -22,6 +22,7 @@ import { Product, SizeSystem, SIZE_SETS } from '../data/types';
 import { config, formatMoney } from '../data/config';
 import { colors, fonts, radius, shadow, spacing, type } from '../theme';
 import { Icon } from './Icon';
+import { WebCamera } from './WebCamera';
 import { useAuth } from '../store/AuthContext';
 import { confirmDialog, notify } from '../lib/dialog';
 import { PressableScale } from './PressableScale';
@@ -50,6 +51,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
   const [image, setImage] = useState<string | null>(initial?.image ?? null);
   const [sizeSystem, setSizeSystem] = useState<SizeSystem | null>(initial?.sizeSystem ?? null);
   const [sizes, setSizes] = useState<string[]>(initial?.sizes ?? []);
+  const [camOpen, setCamOpen] = useState(false);
 
   const chooseSystem = (sys: SizeSystem | null) => {
     setSizeSystem(sys);
@@ -144,12 +146,14 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
                 <Icon name="image" size={16} color={colors.primary} />
                 <Text style={styles.photoBtnTxt}>{Platform.OS === 'web' ? 'Elegir foto' : 'Galería'}</Text>
               </PressableScale>
-              {Platform.OS !== 'web' && (
-                <PressableScale style={styles.photoBtn} onPress={() => pickImage(true)} to={0.95}>
-                  <Icon name="camera" size={16} color={colors.primary} />
-                  <Text style={styles.photoBtnTxt}>Cámara</Text>
-                </PressableScale>
-              )}
+              <PressableScale
+                style={styles.photoBtn}
+                onPress={() => (Platform.OS === 'web' ? setCamOpen(true) : pickImage(true))}
+                to={0.95}
+              >
+                <Icon name="camera" size={16} color={colors.primary} />
+                <Text style={styles.photoBtnTxt}>{Platform.OS === 'web' ? 'Tomar foto' : 'Cámara'}</Text>
+              </PressableScale>
             </View>
           </Animated.View>
 
@@ -268,6 +272,21 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
           </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {Platform.OS === 'web' && (
+        <WebCamera
+          visible={camOpen}
+          onClose={() => setCamOpen(false)}
+          onCapture={(uri) => {
+            setImage(uri);
+            setCamOpen(false);
+          }}
+          onPickFile={() => {
+            setCamOpen(false);
+            pickImage(false);
+          }}
+        />
+      )}
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
         <PressableScale style={styles.submit} onPress={submit} to={0.97}>

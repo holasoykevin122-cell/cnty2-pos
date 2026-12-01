@@ -95,8 +95,9 @@ async function uploadImage(uri: string | null, userId: string): Promise<string |
     const { data } = supabase!.storage.from('product-images').getPublicUrl(path);
     return data.publicUrl;
   } catch (e) {
-    console.warn('No se pudo subir la imagen, se guarda la referencia local:', e);
-    return uri;
+    // No se guarda una ruta local en la base de datos: nadie más podría verla.
+    console.warn('No se pudo subir la imagen:', e);
+    throw e;
   }
 }
 
