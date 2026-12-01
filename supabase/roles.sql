@@ -11,9 +11,9 @@
 --
 --  Reglas que aplica este script:
 --   · sara@cnty2.app     → rol EMPLEADO
---   · cualquier otro usuario que ya exista (viviana y la cuenta del dueño)
---     → rol ADMINISTRADOR
---     (revisa Authentication → Users: no debe haber cuentas ajenas)
+--   · viviana@cnty2.app  → rol ADMINISTRADOR
+--   · cualquier otra cuenta queda SIN rol (no puede entrar a la app)
+--     hasta que se le asigne uno a mano.
 --
 --  Qué puede hacer cada rol (lo hace cumplir la base de datos):
 --   · ADMIN    → todo: ventas, ganancias, gastos, costos, borrar.
@@ -59,7 +59,7 @@ on conflict (id) do update set role = 'employee', username = excluded.username;
 insert into public.profiles (id, username, role)
 select id, split_part(email, '@', 1), 'admin'
 from auth.users
-where lower(email) <> 'sara@cnty2.app'
+where lower(email) = 'viviana@cnty2.app'
 on conflict (id) do update set role = 'admin', username = excluded.username;
 
 -- ---------- COLUMNA DE CATEGORÍA EN GASTOS ----------
@@ -114,7 +114,8 @@ security definer
 set search_path = public
 as $$
 begin
-  if coalesce(public.app_role(), '') <> 'admin' then
+  -- solo aplica a usuarios de la app (no al SQL Editor / service role)
+  if auth.uid() is not null and coalesce(public.app_role(), '') <> 'admin' then
     if tg_op = 'INSERT' then
       new.cost := 0;                       -- el admin lo completa después
     else
