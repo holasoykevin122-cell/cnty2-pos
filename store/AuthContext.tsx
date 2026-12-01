@@ -115,7 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session: null,
         loading: false,
         role: demoRole,
-        username: demoRole === 'admin' ? 'admin' : 'empleado',
+        username: demoRole === 'admin' ? 'viviana' : 'sara',
         isAdmin: demoRole === 'admin',
         demoMode: true,
         setDemoRole,

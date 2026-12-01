@@ -13,7 +13,7 @@ import { confirmDialog } from '../lib/dialog';
  */
 export function UserChip() {
   const { username, isAdmin, role, signOut, demoMode, setDemoRole } = useAuth();
-  const name = username || (isAdmin ? 'admin' : 'empleado');
+  const name = username || (isAdmin ? 'viviana' : 'sara');
 
   const logout = async () => {
     if (await confirmDialog('Cerrar sesión', '¿Quieres salir de tu cuenta?', 'Salir', true)) {

@@ -15,7 +15,7 @@ npm run build:web  # genera la carpeta dist/ (lo que se publica en Vercel)
 ```
 
 Sin credenciales en `.env` la app arranca en **modo demo** con datos de ejemplo
-(y un chip arriba para cambiar entre administrador y empleado).
+(y un chip arriba para cambiar entre Viviana —administradora— y Sara —empleada—).
 Para la nube, sigue [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
 
 ## Roles

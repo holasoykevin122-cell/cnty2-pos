@@ -305,7 +305,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id: 's' + Date.now(),
         date: Date.now(),
         sellerId: role ?? undefined,
-        sellerName: role === 'employee' ? 'empleado' : 'admin',
+        sellerName: role === 'employee' ? 'sara' : 'viviana',
         items: items.map((it) => ({
           productId: it.product.id,
           name: it.product.name,

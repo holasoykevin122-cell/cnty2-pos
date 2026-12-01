@@ -172,7 +172,7 @@ export function generateInitialSales(products: Product[]): Sale[] {
         now - 60 * 1000,
         dayStart.getTime() + Math.floor(9 * 60 * 60 * 1000 + rnd() * 9 * 60 * 60 * 1000)
       );
-      const seller = rnd() < 0.5 ? 'admin' : 'empleado';
+      const seller = rnd() < 0.5 ? 'viviana' : 'sara';
       sales.push({ id: `s${d}-${i}`, date: ts, items, total, sellerId: seller, sellerName: seller });
     }
   }

@@ -44,14 +44,13 @@ pantalla, así que el empleado no puede ver el dinero ni llamando a la API.
 | Borrar productos | ✅ | ❌ |
 
 1. **Authentication → Users → Add user → Create new user**
-   - correo: `empleado@cnty2.app` · contraseña: la que quieras · marca **Auto Confirm User**
-   - (Opcional) crea también `admin@cnty2.app`. Si no, tu cuenta actual queda como administrador.
+   - `viviana@cnty2.app` (administradora) y `sara@cnty2.app` (empleada), cada una con su contraseña y **Auto Confirm User** marcado.
 2. **SQL Editor** → abre [`supabase/roles.sql`](./supabase/roles.sql), copia todo y **Run**.
    Al final debe listar un `admin` y un `employee`.
 3. **Authentication → Sign In / Providers** → desactiva **Allow new users to sign up**
    (así nadie más puede crearse una cuenta).
 
-En la app se entra solo con el usuario (`admin` / `empleado`); la app agrega
+En la app se entra solo con el usuario (`viviana` / `sara`); la app agrega
 `@cnty2.app` por detrás. Si tu cuenta de administrador es un correo completo,
 escríbelo completo.
 

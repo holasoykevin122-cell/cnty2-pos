@@ -5,15 +5,14 @@
 --
 --  ANTES de correrlo:
 --   1. Authentication → Users → Add user → "Create new user"
---        correo:      empleado@cnty2.app
---        contraseña:  (la que quieras para el empleado)
---        marca "Auto Confirm User"
---   2. (Opcional) crea también  admin@cnty2.app  con su contraseña.
---      Si no, tu cuenta actual sigue siendo la del administrador.
+--        viviana@cnty2.app  (administradora)
+--        sara@cnty2.app     (empleada)
+--        con su contraseña y "Auto Confirm User" marcado.
 --
 --  Reglas que aplica este script:
---   · empleado@cnty2.app  → rol EMPLEADO
---   · cualquier otro usuario que ya exista → rol ADMINISTRADOR
+--   · sara@cnty2.app     → rol EMPLEADO
+--   · cualquier otro usuario que ya exista (viviana y la cuenta del dueño)
+--     → rol ADMINISTRADOR
 --     (revisa Authentication → Users: no debe haber cuentas ajenas)
 --
 --  Qué puede hacer cada rol (lo hace cumplir la base de datos):
@@ -54,13 +53,13 @@ create policy "ver perfiles" on public.profiles
 insert into public.profiles (id, username, role)
 select id, split_part(email, '@', 1), 'employee'
 from auth.users
-where lower(email) = 'empleado@cnty2.app'
+where lower(email) = 'sara@cnty2.app'
 on conflict (id) do update set role = 'employee', username = excluded.username;
 
 insert into public.profiles (id, username, role)
 select id, split_part(email, '@', 1), 'admin'
 from auth.users
-where lower(email) <> 'empleado@cnty2.app'
+where lower(email) <> 'sara@cnty2.app'
 on conflict (id) do update set role = 'admin', username = excluded.username;
 
 -- ---------- COLUMNA DE CATEGORÍA EN GASTOS ----------

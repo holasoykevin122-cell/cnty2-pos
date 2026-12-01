@@ -96,7 +96,7 @@ export function LoginScreen() {
               <TextInput
                 value={user}
                 onChangeText={setUser}
-                placeholder="admin o empleado"
+                placeholder="viviana o sara"
                 placeholderTextColor={colors.textSubtle}
                 autoCapitalize="none"
                 autoCorrect={false}
