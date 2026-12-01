@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -23,6 +22,8 @@ import { Product, SizeSystem, SIZE_SETS } from '../data/types';
 import { config, formatMoney } from '../data/config';
 import { colors, fonts, radius, shadow, spacing, type } from '../theme';
 import { Icon } from './Icon';
+import { useAuth } from '../store/AuthContext';
+import { confirmDialog, notify } from '../lib/dialog';
 import { PressableScale } from './PressableScale';
 
 export type ProductValues = Omit<Product, 'id' | 'sold' | 'createdAt'>;
@@ -37,6 +38,9 @@ type Props = {
 
 export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }: Props) {
   const insets = useSafeAreaInsets();
+  const { isAdmin } = useAuth();
+  // El empleado no ve ni cambia costos; tampoco el precio de un producto ya creado.
+  const lockPrice = !isAdmin && !!initial;
   const [name, setName] = useState(initial?.name ?? '');
   const [category, setCategory] = useState(initial?.category ?? '');
   const [cost, setCost] = useState(initial ? String(initial.cost) : '');
@@ -59,7 +63,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permiso necesario', 'Activa el acceso a fotos/cámara para continuar.');
+      notify('Permiso necesario', 'Activa el acceso a fotos/cámara para continuar.');
       return;
     }
     const res = fromCamera
@@ -69,16 +73,20 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
   };
 
   const submit = () => {
-    if (!name.trim()) return Alert.alert('Falta el nombre', 'Escribe el nombre del producto.');
-    const costNum = parseFloat(cost) || 0;
+    if (!name.trim()) return notify('Falta el nombre', 'Escribe el nombre del producto.');
+    // El empleado no maneja costos: se conserva el que ya tenía (o 0 si es nuevo).
+    const costNum = isAdmin ? parseFloat(cost) || 0 : initial?.cost ?? 0;
     const priceNum = parseFloat(price) || 0;
     const stockNum = parseInt(stock, 10) || 0;
+    if (!isAdmin && !initial && priceNum <= 0) {
+      return notify('Falta el precio', 'Escribe el precio de venta del producto.');
+    }
     onSubmit({
       name: name.trim(),
       category: category.trim() || 'General',
       cost: costNum,
       price: priceNum,
-      priceVariable,
+      priceVariable: lockPrice ? initial!.priceVariable : priceVariable,
       stock: stockNum,
       image,
       sizeSystem,
@@ -87,18 +95,11 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
     router.back();
   };
 
-  const confirmDelete = () => {
-    Alert.alert('Eliminar producto', `¿Eliminar "${initial?.name}"?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => {
-          onDelete?.();
-          router.back();
-        },
-      },
-    ]);
+  const confirmDelete = async () => {
+    if (await confirmDialog('Eliminar producto', `¿Eliminar "${initial?.name}"?`, 'Eliminar', true)) {
+      onDelete?.();
+      router.back();
+    }
   };
 
   return (
@@ -108,7 +109,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
           <Icon name="x" size={22} color={colors.text} />
         </PressableScale>
         <Text style={styles.topTitle}>{title}</Text>
-        {onDelete ? (
+        {onDelete && isAdmin ? (
           <PressableScale style={styles.iconBtn} onPress={confirmDelete} to={0.9}>
             <Icon name="trash" size={20} color={colors.danger} />
           </PressableScale>
@@ -141,12 +142,14 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
             <View style={styles.photoBtns}>
               <PressableScale style={styles.photoBtn} onPress={() => pickImage(false)} to={0.95}>
                 <Icon name="image" size={16} color={colors.primary} />
-                <Text style={styles.photoBtnTxt}>Galería</Text>
+                <Text style={styles.photoBtnTxt}>{Platform.OS === 'web' ? 'Elegir foto' : 'Galería'}</Text>
               </PressableScale>
-              <PressableScale style={styles.photoBtn} onPress={() => pickImage(true)} to={0.95}>
-                <Icon name="camera" size={16} color={colors.primary} />
-                <Text style={styles.photoBtnTxt}>Cámara</Text>
-              </PressableScale>
+              {Platform.OS !== 'web' && (
+                <PressableScale style={styles.photoBtn} onPress={() => pickImage(true)} to={0.95}>
+                  <Icon name="camera" size={16} color={colors.primary} />
+                  <Text style={styles.photoBtnTxt}>Cámara</Text>
+                </PressableScale>
+              )}
             </View>
           </Animated.View>
 
@@ -173,23 +176,25 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
             </Field>
 
             <View style={styles.rowFields}>
-              <Field label="Costo (lo que te cuesta)" style={{ flex: 1 }}>
-                <View style={styles.input}>
-                  <View style={styles.priceRow}>
-                    <Text style={styles.currency}>{config.currencySymbol}</Text>
-                    <TextInput
-                      value={cost}
-                      onChangeText={setCost}
-                      placeholder="0"
-                      placeholderTextColor={colors.textSubtle}
-                      keyboardType="numeric"
-                      style={styles.priceInput}
-                    />
+              {isAdmin && (
+                <Field label="Costo (lo que te cuesta)" style={{ flex: 1 }}>
+                  <View style={styles.input}>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.currency}>{config.currencySymbol}</Text>
+                      <TextInput
+                        value={cost}
+                        onChangeText={setCost}
+                        placeholder="0"
+                        placeholderTextColor={colors.textSubtle}
+                        keyboardType="numeric"
+                        style={styles.priceInput}
+                      />
+                    </View>
                   </View>
-                </View>
-              </Field>
-              <Field label="Precio de venta" style={{ flex: 1 }}>
-                <View style={styles.input}>
+                </Field>
+              )}
+              <Field label={lockPrice ? 'Precio de venta (solo el admin lo cambia)' : 'Precio de venta'} style={{ flex: 1 }}>
+                <View style={[styles.input, lockPrice && styles.inputLocked]}>
                   <View style={styles.priceRow}>
                     <Text style={styles.currency}>{config.currencySymbol}</Text>
                     <TextInput
@@ -198,14 +203,16 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
                       placeholder="0"
                       placeholderTextColor={colors.textSubtle}
                       keyboardType="numeric"
+                      editable={!lockPrice}
                       style={styles.priceInput}
                     />
+                    {lockPrice && <Icon name="lock" size={15} color={colors.textSubtle} />}
                   </View>
                 </View>
               </Field>
             </View>
 
-            <MarginHint cost={parseFloat(cost) || 0} price={parseFloat(price) || 0} />
+            {isAdmin && <MarginHint cost={parseFloat(cost) || 0} price={parseFloat(price) || 0} />}
 
             <Field label="Existencias">
               <TextInput
@@ -245,7 +252,11 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
             </Field>
 
             {/* Precio variable */}
-            <PressableScale style={styles.toggleCard} onPress={() => setPriceVariable((v) => !v)} to={0.99}>
+            <PressableScale
+              style={[styles.toggleCard, lockPrice && { opacity: 0.5 }]}
+              onPress={() => !lockPrice && setPriceVariable((v) => !v)}
+              to={0.99}
+            >
               <View style={{ flex: 1 }}>
                 <Text style={styles.toggleTitle}>Precio variable</Text>
                 <Text style={styles.toggleSub}>
@@ -397,6 +408,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   rowFields: { flexDirection: 'row', gap: spacing.md },
+  inputLocked: { backgroundColor: colors.surfaceAlt },
   marginHint: {
     flexDirection: 'row',
     alignItems: 'center',

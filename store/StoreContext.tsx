@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Alert } from 'react-native';
 import { Expense, Period, PERIODS, Product, Sale } from '../data/types';
+import { useToast } from '../components/Toast';
 import { generateInitialExpenses, generateInitialSales, initialProducts } from '../data/mock';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from './AuthContext';
@@ -20,7 +20,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export type CartItem = { product: Product; qty: number; unitPrice: number };
 
-export type SeriesPoint = { label: string; value: number; isToday?: boolean };
+export type SeriesPoint = { label: string; value: number; isToday?: boolean; /** texto largo para el tooltip */ tip?: string };
 
 export type Metrics = {
   revenue: number;
@@ -52,13 +52,56 @@ export type DayRow = {
   orders: number;
 };
 
-export type Balance = {
-  /** Ganancia de las ventas (precio − costo). */
-  profit: number;
-  /** Total de gastos del periodo. */
+/** Un punto del flujo de dinero (un día o una semana). */
+export type FlowPoint = {
+  label: string;
+  tip: string;
+  /** Entradas: ventas cobradas. */
+  income: number;
+  /** Salidas: costo de la mercancía vendida + gastos. */
+  outflow: number;
+  cogs: number;
   expenses: number;
-  /** Resultado neto: ganancia − gastos. Positivo = ganando, negativo = perdiendo. */
+  isToday?: boolean;
+};
+
+/** Estado de resultados de un rango [start, end). */
+export type Finance = {
+  /** Entradas: lo que vendiste. */
+  revenue: number;
+  /** Costo de la mercancía que vendiste. */
+  cogs: number;
+  /** Ventas − costo de lo vendido. */
+  grossProfit: number;
+  grossMarginPct: number;
+  /** Gastos operativos (arriendo, nómina, servicios…). */
+  expenses: number;
+  /** Lo que realmente queda: utilidad bruta − gastos. */
   net: number;
+  netMarginPct: number;
+  orders: number;
+  units: number;
+  byCategory: { category: string; amount: number; pct: number }[];
+  flow: FlowPoint[];
+  /** Ventas necesarias para cubrir los gastos (null si no hay margen). */
+  breakEvenRevenue: number | null;
+  /** Resultado neto del periodo anterior de igual duración. */
+  prevNet: number;
+};
+
+/** Un movimiento del libro: una venta (entra) o un gasto (sale). */
+export type LedgerEntry = {
+  id: string;
+  kind: 'sale' | 'expense';
+  date: number;
+  title: string;
+  subtitle: string;
+  /** Con signo: + entra, − sale. */
+  amount: number;
+  /** Solo ventas: ganancia de esa venta. */
+  profit?: number;
+  items?: { name: string; qty: number; unitPrice: number }[];
+  category?: string;
 };
 
 type StoreContextValue = {
@@ -69,7 +112,9 @@ type StoreContextValue = {
   updateProduct: (id: string, patch: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
   recordSale: (items: CartItem[]) => void;
-  addExpense: (concept: string, amount: number) => void;
+  /** Suma (o resta, si es negativo) piezas al stock de un producto. */
+  addStock: (id: string, delta: number) => void;
+  addExpense: (concept: string, amount: number, category: string, date?: number) => void;
   deleteExpense: (id: string) => void;
   getMetrics: (period: Period) => Metrics;
   getProductStats: (productId: string) => ProductStats;
@@ -78,15 +123,18 @@ type StoreContextValue = {
   getMetricsRange: (start: number, end: number) => Metrics;
   /** Desglose día por día para un rango [start, end). */
   getBreakdownRange: (start: number, end: number) => DayRow[];
-  /** Balance ganancia vs gastos para un periodo. */
-  getBalance: (period: Period) => Balance;
-  /** Gastos dentro de un periodo (más reciente primero). */
-  getExpenses: (period: Period) => Expense[];
-  /** Balance para un rango [start, end) personalizado. */
-  getBalanceRange: (start: number, end: number) => Balance;
-  /** Gastos dentro de un rango [start, end). */
-  getExpensesRange: (start: number, end: number) => Expense[];
+  /** Estado de resultados + flujo de dinero de un rango [start, end). */
+  getFinance: (start: number, end: number) => Finance;
+  /** Movimientos (ventas y gastos) de un rango, el más reciente primero. */
+  getLedger: (start: number, end: number) => LedgerEntry[];
 };
+
+/** Rango [inicio, fin) en días calendario que termina hoy (inclusive). */
+export function periodRange(period: Period): { start: number; end: number } {
+  const days = PERIODS.find((p) => p.key === period)!.days;
+  const todayStart = startOfDay(Date.now());
+  return { start: todayStart - (days - 1) * DAY, end: todayStart + DAY };
+}
 
 function dayLabel(dayStart: number, today: number) {
   if (dayStart === today) return 'Hoy';
@@ -107,10 +155,11 @@ function startOfDay(ts: number): number {
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const { session } = useAuth();
+  const { session, role, isAdmin } = useAuth();
+  const toast = useToast();
   const userId = session?.user?.id;
-  // Usa la nube solo si hay credenciales Y sesión iniciada; si no, modo demo.
-  const useSb = isSupabaseConfigured && !!userId;
+  // Usa la nube solo si hay credenciales, sesión iniciada y un rol asignado.
+  const useSb = isSupabaseConfigured && !!userId && !!role;
 
   const [products, setProducts] = useState<Product[]>(isSupabaseConfigured ? [] : initialProducts);
   const [sales, setSales] = useState<Sale[]>(() =>
@@ -120,22 +169,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     isSupabaseConfigured ? [] : generateInitialExpenses()
   );
 
+  /**
+   * Carga desde Supabase. Cada tabla se pide por separado: si una falla
+   * (p. ej. falta una migración) las demás igual se muestran.
+   * El empleado solo carga productos: ventas y gastos son del administrador.
+   */
+  const loadAll = useCallback(async () => {
+    const [p, s, e] = await Promise.allSettled([
+      fetchProducts(),
+      isAdmin ? fetchSales() : Promise.resolve([] as Sale[]),
+      isAdmin ? fetchExpenses() : Promise.resolve([] as Expense[]),
+    ]);
+    if (p.status === 'fulfilled') setProducts(p.value);
+    else console.warn('Error cargando productos:', p.reason);
+    if (s.status === 'fulfilled') setSales(s.value);
+    else console.warn('Error cargando ventas:', s.reason);
+    if (e.status === 'fulfilled') setExpenses(e.value);
+    else console.warn('Error cargando gastos:', e.reason);
+  }, [isAdmin]);
+
   // Carga inicial: desde Supabase (si hay sesión) o datos de ejemplo.
   useEffect(() => {
-    let active = true;
     if (useSb) {
-      (async () => {
-        try {
-          const [p, s, e] = await Promise.all([fetchProducts(), fetchSales(), fetchExpenses()]);
-          if (active) {
-            setProducts(p);
-            setSales(s);
-            setExpenses(e);
-          }
-        } catch (err) {
-          console.warn('Error cargando datos de Supabase:', err);
-        }
-      })();
+      loadAll();
     } else if (!isSupabaseConfigured) {
       setProducts(initialProducts);
       setSales(generateInitialSales(initialProducts));
@@ -145,22 +201,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setSales([]);
       setExpenses([]);
     }
-    return () => {
-      active = false;
-    };
-  }, [useSb]);
-
-  const reload = useCallback(async () => {
-    if (!useSb) return;
-    try {
-      const [p, s, e] = await Promise.all([fetchProducts(), fetchSales(), fetchExpenses()]);
-      setProducts(p);
-      setSales(s);
-      setExpenses(e);
-    } catch (err) {
-      console.warn('Error recargando datos:', err);
-    }
-  }, [useSb]);
+  }, [useSb, loadAll]);
 
   const addProduct = useCallback(
     async (p: Omit<Product, 'id' | 'sold' | 'createdAt'>) => {
@@ -168,18 +209,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         try {
           const created = await insertProduct(p, userId);
           setProducts((prev) => [created, ...prev]);
+          toast('Producto guardado');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo guardar el producto en la nube.');
+          toast('No se pudo guardar el producto', 'error');
         }
       } else {
         setProducts((prev) => [
           { ...p, id: 'p' + Date.now(), sold: 0, createdAt: Date.now() },
           ...prev,
         ]);
+        toast('Producto guardado');
       }
     },
-    [useSb, userId]
+    [useSb, userId, toast]
   );
 
   const updateProduct = useCallback(
@@ -188,15 +231,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         try {
           const updated = await updateProductDb(id, patch, userId);
           setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
+          toast('Cambios guardados');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo actualizar el producto.');
+          toast('No se pudo actualizar el producto', 'error');
         }
       } else {
         setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+        toast('Cambios guardados');
       }
     },
-    [useSb, userId]
+    [useSb, userId, toast]
   );
 
   const deleteProduct = useCallback(
@@ -205,15 +250,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         try {
           await deleteProductDb(id);
           setProducts((prev) => prev.filter((p) => p.id !== id));
+          toast('Producto eliminado');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo eliminar el producto.');
+          toast('No se pudo eliminar el producto', 'error');
         }
       } else {
         setProducts((prev) => prev.filter((p) => p.id !== id));
+        toast('Producto eliminado');
       }
     },
-    [useSb]
+    [useSb, toast]
+  );
+
+  const addStock = useCallback(
+    async (id: string, delta: number) => {
+      const current = products.find((p) => p.id === id);
+      if (!current || !delta) return;
+      const next = Math.max(0, current.stock + delta);
+      const msg = delta > 0 ? `+${delta} al stock · ahora ${next}` : `Stock ajustado · ahora ${next}`;
+      if (useSb && userId) {
+        try {
+          const updated = await updateProductDb(id, { stock: next }, userId);
+          setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
+          toast(msg);
+        } catch (e) {
+          console.warn(e);
+          toast('No se pudo actualizar el stock', 'error');
+        }
+      } else {
+        setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock: next } : p)));
+        toast(msg);
+      }
+    },
+    [products, useSb, userId, toast]
   );
 
   const recordSale = useCallback(
@@ -222,10 +292,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (useSb) {
         try {
           await recordSaleRpc(items);
-          await reload();
+          await loadAll();
+          toast('¡Venta registrada!');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo registrar la venta.');
+          toast('No se pudo registrar la venta', 'error');
         }
         return;
       }
@@ -233,6 +304,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const sale: Sale = {
         id: 's' + Date.now(),
         date: Date.now(),
+        sellerId: role ?? undefined,
+        sellerName: role === 'employee' ? 'empleado' : 'admin',
         items: items.map((it) => ({
           productId: it.product.id,
           name: it.product.name,
@@ -254,29 +327,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           };
         })
       );
+      toast('¡Venta registrada!');
     },
-    [useSb, reload]
+    [useSb, loadAll, role, toast]
   );
 
   const addExpense = useCallback(
-    async (concept: string, amount: number) => {
+    async (concept: string, amount: number, category: string, date: number = Date.now()) => {
       if (!concept.trim() || amount <= 0) return;
       if (useSb) {
         try {
-          const created = await insertExpense(concept.trim(), amount);
+          const created = await insertExpense(concept.trim(), amount, category, date);
           setExpenses((prev) => [created, ...prev]);
+          toast('Gasto guardado');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo guardar el gasto.');
+          toast('No se pudo guardar el gasto', 'error');
         }
       } else {
         setExpenses((prev) => [
-          { id: 'e' + Date.now(), date: Date.now(), concept: concept.trim(), amount },
+          { id: 'e' + Date.now(), date, concept: concept.trim(), amount, category },
           ...prev,
         ]);
+        toast('Gasto guardado');
       }
     },
-    [useSb]
+    [useSb, toast]
   );
 
   const deleteExpense = useCallback(
@@ -285,15 +361,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         try {
           await deleteExpenseDb(id);
           setExpenses((prev) => prev.filter((e) => e.id !== id));
+          toast('Gasto eliminado');
         } catch (e) {
           console.warn(e);
-          Alert.alert('Error', 'No se pudo eliminar el gasto.');
+          toast('No se pudo eliminar el gasto', 'error');
         }
       } else {
         setExpenses((prev) => prev.filter((e) => e.id !== id));
+        toast('Gasto eliminado');
       }
     },
-    [useSb]
+    [useSb, toast]
   );
 
   const getMetrics = useCallback(
@@ -301,9 +379,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const days = PERIODS.find((p) => p.key === period)!.days;
       const now = Date.now();
       const todayStart = startOfDay(now);
-      const windowStart = period === 'day' ? todayStart : now - days * DAY;
-      const prevStart =
-        period === 'day' ? todayStart - DAY : now - 2 * days * DAY;
+      // Días calendario que terminan hoy (igual que Finanzas).
+      const windowStart = todayStart - (days - 1) * DAY;
+      const prevStart = windowStart - days * DAY;
       const prevEnd = windowStart;
 
       const inWindow = sales.filter((s) => s.date >= windowStart);
@@ -351,7 +429,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : chartDays > 7
             ? `${date.getDate()}`
             : WEEKDAYS[date.getDay()];
-        return { label, value: v, isToday: k === todayStart };
+        return { label, value: v, isToday: k === todayStart, tip: dayLabel(k, todayStart) };
       });
 
       // Top productos en la ventana
@@ -416,7 +494,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const series: SeriesPoint[] = entries.map(([k, v], idx) => {
         const date = new Date(k);
         const label = idx % 3 === 0 || idx === entries.length - 1 ? `${date.getDate()}` : '';
-        return { label, value: v, isToday: k === todayStart };
+        return { label, value: v, isToday: k === todayStart, tip: dayLabel(k, todayStart) };
       });
 
       return {
@@ -431,14 +509,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [sales]
   );
 
-  const getDailyBreakdown = useCallback(
-    (period: Period): DayRow[] => {
-      const days = PERIODS.find((p) => p.key === period)!.days;
-      const now = Date.now();
-      const today = startOfDay(now);
-      const rows: DayRow[] = [];
-      for (let i = 0; i < days; i++) {
-        const dayStart = today - i * DAY;
+  const getBreakdownRange = useCallback(
+    (start: number, end: number): DayRow[] => {
+      const today = startOfDay(Date.now());
+      const dayStarts: number[] = [];
+      for (let t = startOfDay(start); t < end; t += DAY) dayStarts.push(t);
+      dayStarts.reverse(); // más reciente primero
+      return dayStarts.map((dayStart) => {
         const dayEnd = dayStart + DAY;
         const inDay = sales.filter((s) => s.date >= dayStart && s.date < dayEnd);
         const revenue = inDay.reduce((a, x) => a + x.total, 0);
@@ -446,21 +523,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           (a, x) => a + x.items.reduce((b, it) => b + it.qty * (it.unitPrice - it.unitCost), 0),
           0
         );
-        const d = new Date(dayStart);
-        const label =
-          i === 0 ? 'Hoy' : i === 1 ? 'Ayer' : `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`;
-        rows.push({
+        return {
           date: dayStart,
-          label,
+          label: dayLabel(dayStart, today),
           revenue,
           profit,
           marginPct: revenue > 0 ? profit / revenue : 0,
           orders: inDay.length,
-        });
-      }
-      return rows; // ya viene de hoy hacia atrás
+        };
+      });
     },
     [sales]
+  );
+
+  const getDailyBreakdown = useCallback(
+    (period: Period): DayRow[] => {
+      const { start, end } = periodRange(period);
+      return getBreakdownRange(start, end);
+    },
+    [getBreakdownRange]
   );
 
   const getMetricsRange = useCallback(
@@ -498,7 +579,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? `${d.getDate()}`
               : ''
             : `${d.getDate()}`;
-        return { label, value: v, isToday: k === todayStart };
+        return { label, value: v, isToday: k === todayStart, tip: dayLabel(k, todayStart) };
       });
 
       const agg = new Map<string, { units: number; revenue: number }>();
@@ -531,83 +612,126 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [sales, products]
   );
 
-  const getBreakdownRange = useCallback(
-    (start: number, end: number): DayRow[] => {
-      const today = startOfDay(Date.now());
-      const dayStarts: number[] = [];
-      for (let t = startOfDay(start); t < end; t += DAY) dayStarts.push(t);
-      dayStarts.reverse(); // más reciente primero
-      return dayStarts.map((dayStart) => {
-        const dayEnd = dayStart + DAY;
-        const inDay = sales.filter((s) => s.date >= dayStart && s.date < dayEnd);
-        const revenue = inDay.reduce((a, x) => a + x.total, 0);
-        const profit = inDay.reduce(
-          (a, x) => a + x.items.reduce((b, it) => b + it.qty * (it.unitPrice - it.unitCost), 0),
-          0
-        );
-        return {
-          date: dayStart,
-          label: dayLabel(dayStart, today),
-          revenue,
-          profit,
-          marginPct: revenue > 0 ? profit / revenue : 0,
-          orders: inDay.length,
-        };
-      });
-    },
-    [sales]
-  );
+  const getFinance = useCallback(
+    (start: number, end: number): Finance => {
+      const todayStart = startOfDay(Date.now());
+      const saleCost = (s: Sale) => s.items.reduce((a, it) => a + it.qty * it.unitCost, 0);
 
-  const periodWindowStart = (period: Period) => {
-    const days = PERIODS.find((p) => p.key === period)!.days;
-    const now = Date.now();
-    return period === 'day' ? startOfDay(now) : now - days * DAY;
-  };
+      const totals = (from: number, to: number) => {
+        const ss = sales.filter((s) => s.date >= from && s.date < to);
+        const ee = expenses.filter((e) => e.date >= from && e.date < to);
+        const revenue = ss.reduce((a, s) => a + s.total, 0);
+        const cogs = ss.reduce((a, s) => a + saleCost(s), 0);
+        const exp = ee.reduce((a, e) => a + e.amount, 0);
+        return { ss, ee, revenue, cogs, exp, net: revenue - cogs - exp };
+      };
 
-  const getBalance = useCallback(
-    (period: Period): Balance => {
-      const start = periodWindowStart(period);
-      const profit = sales
-        .filter((s) => s.date >= start)
-        .reduce((a, x) => a + x.items.reduce((b, it) => b + it.qty * (it.unitPrice - it.unitCost), 0), 0);
-      const exp = expenses.filter((e) => e.date >= start).reduce((a, e) => a + e.amount, 0);
-      return { profit, expenses: exp, net: profit - exp };
+      const cur = totals(start, end);
+      const prev = totals(start - (end - start), start);
+      const grossProfit = cur.revenue - cur.cogs;
+      const grossMarginPct = cur.revenue > 0 ? grossProfit / cur.revenue : 0;
+      const net = grossProfit - cur.exp;
+
+      // Gastos por categoría
+      const catMap = new Map<string, number>();
+      cur.ee.forEach((e) => catMap.set(e.category, (catMap.get(e.category) || 0) + e.amount));
+      const byCategory = [...catMap.entries()]
+        .map(([category, amount]) => ({ category, amount, pct: cur.exp > 0 ? amount / cur.exp : 0 }))
+        .sort((a, b) => b.amount - a.amount);
+
+      // Flujo: diario (hasta 31 días) o semanal si el rango es más largo
+      const nDays = Math.max(1, Math.round((end - start) / DAY));
+      const step = nDays > 31 ? 7 : 1;
+      const flow: FlowPoint[] = [];
+      for (let t = startOfDay(start); t < end; t += step * DAY) {
+        const tEnd = Math.min(t + step * DAY, end);
+        const ss = cur.ss.filter((s) => s.date >= t && s.date < tEnd);
+        const ee = cur.ee.filter((e) => e.date >= t && e.date < tEnd);
+        const income = ss.reduce((a, s) => a + s.total, 0);
+        const cogs = ss.reduce((a, s) => a + saleCost(s), 0);
+        const expAmt = ee.reduce((a, e) => a + e.amount, 0);
+        const d = new Date(t);
+        const label =
+          step === 7
+            ? `${d.getDate()}`
+            : nDays <= 7
+            ? WEEKDAYS[d.getDay()]
+            : nDays > 14
+            ? flow.length % 5 === 0
+              ? `${d.getDate()}`
+              : ''
+            : `${d.getDate()}`;
+        flow.push({
+          label,
+          tip: step === 7 ? `Semana del ${d.getDate()} ${MESES[d.getMonth()]}` : dayLabel(t, todayStart),
+          income,
+          cogs,
+          expenses: expAmt,
+          outflow: cogs + expAmt,
+          isToday: step === 1 && t === todayStart,
+        });
+      }
+
+      return {
+        revenue: cur.revenue,
+        cogs: cur.cogs,
+        grossProfit,
+        grossMarginPct,
+        expenses: cur.exp,
+        net,
+        netMarginPct: cur.revenue > 0 ? net / cur.revenue : 0,
+        orders: cur.ss.length,
+        units: cur.ss.reduce((a, s) => a + s.items.reduce((b, it) => b + it.qty, 0), 0),
+        byCategory,
+        flow,
+        breakEvenRevenue: grossMarginPct > 0 ? cur.exp / grossMarginPct : null,
+        prevNet: prev.net,
+      };
     },
     [sales, expenses]
   );
 
-  const getExpenses = useCallback(
-    (period: Period): Expense[] => {
-      const start = periodWindowStart(period);
-      return expenses.filter((e) => e.date >= start).sort((a, b) => b.date - a.date);
-    },
-    [expenses]
-  );
-
-  const getBalanceRange = useCallback(
-    (start: number, end: number): Balance => {
-      const inRange = sales.filter((s) => s.date >= start && s.date < end);
-      const profit = inRange.reduce(
-        (a, x) => a + x.items.reduce((b, it) => b + it.qty * (it.unitPrice - it.unitCost), 0),
-        0
-      );
-      const exp = expenses
+  const getLedger = useCallback(
+    (start: number, end: number): LedgerEntry[] => {
+      const out: LedgerEntry[] = [];
+      sales
+        .filter((s) => s.date >= start && s.date < end)
+        .forEach((s) => {
+          const first = s.items[0];
+          const pieces = s.items.reduce((a, it) => a + it.qty, 0);
+          const extra = s.items.length - 1;
+          out.push({
+            id: s.id,
+            kind: 'sale',
+            date: s.date,
+            title: first ? `${first.name}${extra > 0 ? ` +${extra} más` : ''}` : 'Venta',
+            subtitle: `${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}${s.sellerName ? ` · ${s.sellerName}` : ''}`,
+            amount: s.total,
+            profit: s.items.reduce((a, it) => a + it.qty * (it.unitPrice - it.unitCost), 0),
+            items: s.items.map((it) => ({ name: it.name, qty: it.qty, unitPrice: it.unitPrice })),
+          });
+        });
+      expenses
         .filter((e) => e.date >= start && e.date < end)
-        .reduce((a, e) => a + e.amount, 0);
-      return { profit, expenses: exp, net: profit - exp };
+        .forEach((e) =>
+          out.push({
+            id: e.id,
+            kind: 'expense',
+            date: e.date,
+            title: e.concept,
+            subtitle: e.category,
+            amount: -e.amount,
+            category: e.category,
+          })
+        );
+      return out.sort((a, b) => b.date - a.date);
     },
     [sales, expenses]
-  );
-
-  const getExpensesRange = useCallback(
-    (start: number, end: number): Expense[] =>
-      expenses.filter((e) => e.date >= start && e.date < end).sort((a, b) => b.date - a.date),
-    [expenses]
   );
 
   const value = useMemo(
-    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getBalance, getExpenses, getBalanceRange, getExpensesRange }),
-    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getBalance, getExpenses, getBalanceRange, getExpensesRange]
+    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger }),
+    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

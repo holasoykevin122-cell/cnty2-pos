@@ -4,7 +4,9 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
-import { useStore } from '../../store/StoreContext';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Redirect } from 'expo-router';
+import { periodRange, useStore } from '../../store/StoreContext';
 import { Period, PERIODS } from '../../data/types';
 import { formatMoney } from '../../data/config';
 import { colors, fonts, radius, shadow, spacing, tnum, type } from '../../theme';
@@ -15,7 +17,7 @@ import { Icon } from '../../components/Icon';
 import { DateRangePicker, DateRange } from '../../components/DateRangePicker';
 import { PressableScale } from '../../components/PressableScale';
 import { useAuth } from '../../store/AuthContext';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { UserChip } from '../../components/UserChip';
 
 const PERIOD_OPTS = PERIODS.map((p) => ({ key: p.key, label: p.label }));
 
@@ -26,10 +28,16 @@ function todayLabel() {
   return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`;
 }
 
-export default function Dashboard() {
+/** El Resumen es solo del administrador: el empleado pasa directo a Vender. */
+export default function DashboardGate() {
+  const { isAdmin } = useAuth();
+  if (!isAdmin) return <Redirect href="/sell" />;
+  return <Dashboard />;
+}
+
+function Dashboard() {
   const insets = useSafeAreaInsets();
-  const { getMetrics, products, getDailyBreakdown, getMetricsRange, getBreakdownRange } = useStore();
-  const { signOut } = useAuth();
+  const { getMetrics, products, sales, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance } = useStore();
   const [period, setPeriod] = useState<Period>('7d');
   const [range, setRange] = useState<DateRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -43,10 +51,31 @@ export default function Dashboard() {
     [range, getBreakdownRange, getDailyBreakdown, period]
   );
 
+  const win = useMemo(() => range ?? periodRange(period), [range, period]);
+  const fin = useMemo(() => getFinance(win.start, win.end), [getFinance, win]);
+
+  // Ventas por vendedor dentro del periodo
+  const bySeller = useMemo(() => {
+    const map = new Map<string, { total: number; count: number }>();
+    sales
+      .filter((s) => s.date >= win.start && s.date < win.end)
+      .forEach((s) => {
+        const k = s.sellerName || 'sin nombre';
+        const cur = map.get(k) || { total: 0, count: 0 };
+        cur.total += s.total;
+        cur.count += 1;
+        map.set(k, cur);
+      });
+    return [...map.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total);
+  }, [sales, win]);
+
   const periodLabel = range
     ? range.label
     : PERIODS.find((p) => p.key === period)!.label.toLowerCase();
   const lowStock = products.filter((p) => p.stock > 0 && p.stock <= 5).length;
+  const noCost = products.filter((p) => p.cost <= 0).length;
+  const outflow = fin.cogs + fin.expenses;
+  const netDelta = fin.prevNet !== 0 ? (fin.net - fin.prevNet) / Math.abs(fin.prevNet) : null;
 
   return (
     <ScrollView
@@ -57,14 +86,7 @@ export default function Dashboard() {
       {/* Marca */}
       <Animated.View entering={FadeIn.duration(450)} style={styles.topbar}>
         <Image source={require('../../assets/logo.png')} style={styles.logo} contentFit="contain" />
-        <View style={styles.topRight}>
-          <Text style={styles.dateTxt}>{todayLabel()}</Text>
-          {isSupabaseConfigured && (
-            <PressableScale style={styles.logoutBtn} onPress={() => signOut()} to={0.9}>
-              <Icon name="logout" size={18} color={colors.textMuted} />
-            </PressableScale>
-          )}
-        </View>
+        <UserChip />
       </Animated.View>
 
       <Animated.View entering={FadeIn.duration(450).delay(40)} style={styles.block}>
@@ -115,6 +137,62 @@ export default function Dashboard() {
         onClose={() => setPickerOpen(false)}
       />
 
+      {/* ¿Cuánto entró, cuánto salió, cuánto queda? */}
+      <Animated.View entering={FadeInDown.duration(480).delay(110)} style={styles.block}>
+        <PressableScale onPress={() => router.push('/finanzas')} to={0.985}>
+          <LinearGradient
+            colors={[colors.primaryDark, colors.primary]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.hero}
+          >
+            <View style={styles.cardTopRow}>
+              <Text style={styles.heroOver}>TE QUEDA · {periodLabel.toUpperCase()}</Text>
+              <View style={styles.heroPill}>
+                <Icon name={fin.net >= 0 ? 'trendUp' : 'trendDown'} size={12} color="#fff" strokeWidth={2.4} />
+                <Text style={styles.heroPillTxt}>
+                  {netDelta === null ? 'utilidad neta' : `${netDelta >= 0 ? '+' : '−'}${Math.abs(Math.round(netDelta * 100))}%`}
+                </Text>
+              </View>
+            </View>
+            <AnimatedNumber
+              value={fin.net}
+              format={(n) => (n < 0 ? '−' : '') + formatMoney(Math.abs(n))}
+              style={styles.heroValue}
+            />
+            <Text style={styles.heroNote}>
+              {fin.net >= 0 ? 'Después de mercancía y gastos' : 'Estás perdiendo en este periodo'}
+            </Text>
+
+            <View style={styles.heroSplit}>
+              <View style={styles.heroCol}>
+                <View style={styles.heroColHead}>
+                  <View style={[styles.heroArrow, { backgroundColor: 'rgba(120,230,170,0.22)' }]}>
+                    <Icon name="arrowDown" size={13} color="#8EF0BC" strokeWidth={2.6} />
+                  </View>
+                  <Text style={styles.heroColLbl}>Entró</Text>
+                </View>
+                <Text style={styles.heroColVal}>{formatMoney(fin.revenue)}</Text>
+              </View>
+              <View style={styles.heroDivider} />
+              <View style={styles.heroCol}>
+                <View style={styles.heroColHead}>
+                  <View style={[styles.heroArrow, { backgroundColor: 'rgba(255,150,120,0.22)' }]}>
+                    <Icon name="arrowUp" size={13} color="#FFB09A" strokeWidth={2.6} />
+                  </View>
+                  <Text style={styles.heroColLbl}>Salió</Text>
+                </View>
+                <Text style={styles.heroColVal}>{formatMoney(outflow)}</Text>
+              </View>
+            </View>
+            <View style={styles.heroLink}>
+              <Text style={styles.heroLinkTxt}>Ver detalle en Finanzas</Text>
+              <Icon name="chevronRight" size={14} color="rgba(255,255,255,0.8)" />
+            </View>
+          </LinearGradient>
+        </PressableScale>
+      </Animated.View>
+
       {/* Tarjeta analítica principal */}
       <Animated.View entering={FadeInDown.duration(480).delay(130)} style={styles.block}>
         <View style={styles.card}>
@@ -156,6 +234,19 @@ export default function Dashboard() {
           </View>
         </View>
       </Animated.View>
+
+      {/* Productos sin costo (los crea el empleado: falta que definas el costo) */}
+      {noCost > 0 && (
+        <Animated.View entering={FadeInDown.duration(440).delay(180)} style={styles.block}>
+          <Pressable style={styles.alert} onPress={() => router.push('/inventory')}>
+            <Icon name="alert" size={15} color={colors.danger} />
+            <Text style={styles.alertTxt}>
+              {noCost} {noCost === 1 ? 'producto sin costo' : 'productos sin costo'}: sin el costo la ganancia no es real
+            </Text>
+            <Icon name="chevronRight" size={16} color={colors.textSubtle} />
+          </Pressable>
+        </Animated.View>
+      )}
 
       {/* Stock bajo */}
       {lowStock > 0 && (
@@ -203,6 +294,37 @@ export default function Dashboard() {
           })}
         </View>
       </Animated.View>
+
+      {/* Ventas por vendedor */}
+      {bySeller.length > 0 && (
+        <Animated.View entering={FadeInDown.duration(460).delay(240)} style={styles.block}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Ventas por vendedor</Text>
+            <Text style={styles.sectionHint}>{periodLabel}</Text>
+          </View>
+          <View style={styles.listCard}>
+            {bySeller.map((v, i) => (
+              <View key={v.name} style={[styles.sellerRow, i < bySeller.length - 1 && styles.topRowDivider]}>
+                <View style={styles.sellerAvatar}>
+                  <Text style={styles.sellerAvatarTxt}>{v.name.charAt(0).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.topName}>{v.name}</Text>
+                  <View style={styles.sellerTrack}>
+                    <View
+                      style={[styles.sellerFill, { width: `${Math.max(4, (v.total / (bySeller[0].total || 1)) * 100)}%` }]}
+                    />
+                  </View>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={styles.topRev}>{formatMoney(v.total)}</Text>
+                  <Text style={styles.topMeta}>{v.count} {v.count === 1 ? 'venta' : 'ventas'}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </Animated.View>
+      )}
 
       {/* Más vendidos */}
       <Animated.View entering={FadeInDown.duration(460).delay(260)} style={styles.block}>
@@ -298,6 +420,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+
+  hero: {
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    ...shadow.floating,
+  },
+  heroOver: { ...type.overline, color: 'rgba(255,255,255,0.7)' },
+  heroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  heroPillTxt: { fontFamily: fonts.bold, fontSize: 11.5, color: '#fff', ...tnum },
+  heroValue: { fontFamily: fonts.extrabold, fontSize: 40, lineHeight: 46, letterSpacing: -1, color: '#fff', ...tnum },
+  heroNote: { ...type.caption, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
+  heroSplit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    marginTop: spacing.lg,
+  },
+  heroCol: { flex: 1, paddingHorizontal: spacing.lg },
+  heroDivider: { width: 1, height: 34, backgroundColor: 'rgba(255,255,255,0.2)' },
+  heroColHead: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 4 },
+  heroArrow: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  heroColLbl: { fontFamily: fonts.medium, fontSize: 12, color: 'rgba(255,255,255,0.78)' },
+  heroColVal: { fontFamily: fonts.bold, fontSize: 17, color: '#fff', ...tnum },
+  heroLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: spacing.md },
+  heroLinkTxt: { fontFamily: fonts.semibold, fontSize: 12, color: 'rgba(255,255,255,0.85)' },
+
+  sellerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  sellerAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sellerAvatarTxt: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
+  sellerTrack: { height: 6, borderRadius: 3, backgroundColor: colors.surfaceSunken, marginTop: 6, overflow: 'hidden' },
+  sellerFill: { height: '100%', borderRadius: 3, backgroundColor: colors.primaryTint },
 
   block: { paddingHorizontal: spacing.xl, marginBottom: spacing.lg },
   pageTitle: { ...type.h1, color: colors.text },

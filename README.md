@@ -3,36 +3,50 @@
 Sistema de punto de venta e inventario para **CNTY2 Jeans**.
 Hecho con **Expo (React Native)** para Android e iOS.
 
-> **Fase actual:** Prototipo visual con datos de ejemplo (en memoria).
-> **Fase siguiente:** Conectar la nube (Supabase) para guardar inventario y ventas reales.
+> **Estado:** app web/móvil con inventario, ventas y finanzas guardados en la nube
+> (Supabase). Se despliega en Vercel como página web (sin pagar nada de iOS).
 
-## Cómo verla en tu celular
+## Cómo correrla
 
-1. Instala la app **Expo Go** desde la Play Store / App Store.
-2. En la computadora, dentro de esta carpeta, corre:
-   ```bash
-   npm start
-   ```
-3. Escanea el código QR que aparece con Expo Go (Android) o la cámara (iPhone).
+```bash
+npm install
+npm run web        # abre la versión web en el navegador
+npm run build:web  # genera la carpeta dist/ (lo que se publica en Vercel)
+```
 
-## Qué incluye el prototipo
+Sin credenciales en `.env` la app arranca en **modo demo** con datos de ejemplo
+(y un chip arriba para cambiar entre administrador y empleado).
+Para la nube, sigue [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
 
-- **Resumen (Dashboard):** ventas por periodo (Hoy / 7 / 14 / 30 días), gráfico
-  animado de ingresos, pedidos, piezas, ticket promedio, alerta de stock bajo y
-  productos más vendidos.
-- **Inventario:** búsqueda, filtro por categoría, estado de stock por color,
-  valor del inventario y botón **+** para agregar.
-- **Producto (nuevo/editar):** subir foto (galería o cámara), nombre, categoría,
-  precio, **precio variable** (ajustable al vender) y existencias.
-- **Vender:** toca productos para armar el carrito, ajusta cantidad y precio
-  (en productos variables) y cobra. La venta descuenta stock y actualiza el dashboard.
+## Roles
+
+- **Administrador:** todo. Resumen (entró / salió / te queda), Finanzas (estado de
+  resultados, punto de equilibrio, entradas vs salidas, gastos por categoría y libro
+  de movimientos), inventario con costos, ventas y gastos.
+- **Empleado:** solo **Vender** e **Inventario** (subir stock y fotos, crear productos).
+  No ve ventas históricas, ganancias, gastos ni costos.
+
+## Qué incluye
+
+- **Resumen:** cuánto entró, cuánto salió y cuánto te queda; ventas con gráfica
+  interactiva (toca un día para ver su valor), ventas por vendedor y alertas
+  (stock bajo, productos sin costo).
+- **Finanzas:** estado de resultados, punto de equilibrio, flujo de entradas y salidas,
+  dona de gastos por categoría y movimientos (ventas y gastos) con filtro.
+- **Inventario:** búsqueda, filtros (incluye *Stock bajo*), **+ Stock** rápido en cada
+  producto y valor del inventario a costo y a precio (solo administrador).
+- **Producto (nuevo/editar):** foto, nombre, categoría, precio, precio variable,
+  existencias y tallas.
+- **Vender:** carrito colapsable, filtro por categoría, precio editable por línea.
 
 ## Estructura
 
 ```
 app/                 Pantallas (expo-router)
-  (tabs)/            Resumen, Inventario, Vender
+  (tabs)/            Resumen, Inventario, Vender, Finanzas
   product/           Crear / editar producto
+  expense/           Nuevo gasto
+supabase/            schema.sql (tablas) y roles.sql (admin / empleado)
 components/          Icon, BarChart, AnimatedNumber, SegmentedControl, etc.
 store/               Estado en memoria + cálculo de métricas
 data/                Tipos, configuración y datos de ejemplo

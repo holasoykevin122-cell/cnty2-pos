@@ -20,20 +20,32 @@ import { config, formatMoney } from '../../data/config';
 import { colors, fonts, radius, shadow, spacing, type } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
+import { UserChip } from '../../components/UserChip';
+import { useAuth } from '../../store/AuthContext';
 
 export default function Sell() {
   const insets = useSafeAreaInsets();
   const { products, recordSale } = useStore();
+  const { isAdmin } = useAuth();
   const [query, setQuery] = useState('');
+  const [cat, setCat] = useState('Todos');
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [justSold, setJustSold] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+
+  const categories = useMemo(
+    () => ['Todos', ...Array.from(new Set(products.filter((p) => p.stock > 0).map((p) => p.category)))],
+    [products]
+  );
 
   const available = useMemo(
     () =>
       products.filter(
-        (p) => p.stock > 0 && p.name.toLowerCase().includes(query.toLowerCase())
+        (p) =>
+          p.stock > 0 &&
+          (cat === 'Todos' || p.category === cat) &&
+          p.name.toLowerCase().includes(query.toLowerCase())
       ),
-    [products, query]
+    [products, query, cat]
   );
 
   const total = cart.reduce((s, it) => s + it.qty * it.unitPrice, 0);
@@ -42,7 +54,6 @@ export default function Sell() {
   const marginPct = total > 0 ? Math.round((profit / total) * 100) : 0;
 
   const add = (p: Product) => {
-    setJustSold(false);
     setCart((prev) => {
       const ex = prev.find((it) => it.product.id === p.id);
       if (ex) {
@@ -77,16 +88,17 @@ export default function Sell() {
     if (cart.length === 0) return;
     recordSale(cart);
     setCart([]);
-    setJustSold(true);
-    setTimeout(() => setJustSold(false), 2200);
   };
 
   return (
     <View style={styles.screen}>
       <View style={{ paddingTop: insets.top + 12, paddingHorizontal: spacing.xl }}>
-        <Animated.View entering={FadeIn.duration(450)}>
-          <Text style={styles.title}>Vender</Text>
-          <Text style={styles.subtitle}>Toca un producto para agregarlo</Text>
+        <Animated.View entering={FadeIn.duration(450)} style={styles.headRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Vender</Text>
+            <Text style={styles.subtitle}>Toca un producto para agregarlo</Text>
+          </View>
+          <UserChip />
         </Animated.View>
 
         <Animated.View entering={FadeInDown.duration(450).delay(60)} style={styles.searchWrap}>
@@ -99,6 +111,25 @@ export default function Sell() {
             style={styles.search}
           />
         </Animated.View>
+
+        {categories.length > 2 && (
+          <FlatList
+            horizontal
+            data={categories}
+            keyExtractor={(c) => c}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+            style={{ marginTop: spacing.md }}
+            renderItem={({ item }) => {
+              const active = item === cat;
+              return (
+                <PressableScale onPress={() => setCat(item)} style={[styles.chip, active && styles.chipActive]} to={0.94}>
+                  <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{item}</Text>
+                </PressableScale>
+              );
+            }}
+          />
+        )}
       </View>
 
       <FlatList
@@ -106,7 +137,7 @@ export default function Sell() {
         keyExtractor={(p) => p.id}
         numColumns={2}
         columnWrapperStyle={{ gap: spacing.md, paddingHorizontal: spacing.xl }}
-        contentContainerStyle={{ gap: spacing.md, paddingBottom: cart.length ? 320 : 140, paddingTop: spacing.md }}
+        contentContainerStyle={{ gap: spacing.md, paddingBottom: cart.length ? (expanded ? 330 : 210) : 140, paddingTop: spacing.md }}
         showsVerticalScrollIndicator={false}
         renderItem={({ item, index }) => {
           const inCart = cart.find((c) => c.product.id === item.id);
@@ -122,6 +153,11 @@ export default function Sell() {
                   ) : (
                     <View style={[styles.prodImg, styles.prodImgEmpty]}>
                       <Icon name="image" size={24} color={colors.textSubtle} />
+                    </View>
+                  )}
+                  {item.stock <= 3 && (
+                    <View style={styles.lowBadge}>
+                      <Text style={styles.lowBadgeTxt}>quedan {item.stock}</Text>
                     </View>
                   )}
                   {inCart && (
@@ -151,19 +187,6 @@ export default function Sell() {
         }
       />
 
-      {/* Confirmación de venta */}
-      {justSold && (
-        <Animated.View
-          entering={FadeInUp.duration(350)}
-          style={[styles.toast, { bottom: insets.bottom + 100 }]}
-        >
-          <View style={styles.toastIcon}>
-            <Icon name="check" size={16} color={colors.onPrimary} strokeWidth={3} />
-          </View>
-          <Text style={styles.toastTxt}>¡Venta registrada!</Text>
-        </Animated.View>
-      )}
-
       {/* Carrito */}
       {cart.length > 0 && (
         <Animated.View
@@ -171,13 +194,18 @@ export default function Sell() {
           layout={LinearTransition.springify()}
           style={[styles.cart, { paddingBottom: insets.bottom + 84 }]}
         >
-          <View style={styles.cartHandle} />
-          <View style={styles.cartHead}>
-            <Text style={styles.cartTitle}>Carrito</Text>
-            <Text style={styles.cartCount}>{count} {count === 1 ? 'pieza' : 'piezas'}</Text>
-          </View>
+          <PressableScale onPress={() => setExpanded((v) => !v)} to={0.99}>
+            <View style={styles.cartHandle} />
+            <View style={styles.cartHead}>
+              <Text style={styles.cartTitle}>Carrito</Text>
+              <View style={styles.cartHeadRight}>
+                <Text style={styles.cartCount}>{count} {count === 1 ? 'pieza' : 'piezas'}</Text>
+                <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
+              </View>
+            </View>
+          </PressableScale>
 
-          <FlatList
+          {expanded && <FlatList
             data={cart}
             keyExtractor={(it) => it.product.id}
             style={{ maxHeight: 190 }}
@@ -202,12 +230,14 @@ export default function Sell() {
                         />
                       </View>
                     </View>
-                    <Text style={styles.lineMeta}>
-                      costo {formatMoney(item.product.cost)} ·{' '}
-                      <Text style={{ color: good ? colors.success : colors.danger, fontFamily: fonts.bold }}>
-                        gana {formatMoney(lineProfit)}
+                    {isAdmin ? (
+                      <Text style={styles.lineMeta}>
+                        costo {formatMoney(item.product.cost)} ·{' '}
+                        <Text style={{ color: good ? colors.success : colors.danger, fontFamily: fonts.bold }}>
+                          gana {formatMoney(lineProfit)}
+                        </Text>
                       </Text>
-                    </Text>
+                    ) : null}
                   </View>
                   <View style={styles.stepper}>
                     <PressableScale style={styles.stepBtn} onPress={() => changeQty(item.product.id, -1)} to={0.85}>
@@ -222,9 +252,9 @@ export default function Sell() {
                 </Animated.View>
               );
             }}
-          />
+          />}
 
-          <View style={styles.profitSummary}>
+          {isAdmin && <View style={styles.profitSummary}>
             <View style={styles.profitLeft}>
               <Icon name="sparkle" size={15} color={colors.success} />
               <Text style={styles.profitSummaryLabel}>Ganancia de esta venta</Text>
@@ -232,7 +262,7 @@ export default function Sell() {
             <Text style={styles.profitSummaryVal}>
               {formatMoney(profit)} · {marginPct}%
             </Text>
-          </View>
+          </View>}
 
           <PressableScale style={styles.checkout} onPress={checkout} to={0.97}>
             <Text style={styles.checkoutLabel}>Cobrar</Text>
@@ -246,6 +276,29 @@ export default function Sell() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  chip: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipTxt: { fontFamily: fonts.medium, fontSize: 13, color: colors.textMuted },
+  chipTxtActive: { color: colors.onPrimary, fontFamily: fonts.semibold },
+  lowBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    backgroundColor: 'rgba(20,22,26,0.72)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  lowBadgeTxt: { fontFamily: fonts.semibold, fontSize: 10.5, color: '#fff' },
+  cartHeadRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { ...type.h1, color: colors.text },
   subtitle: { ...type.small, color: colors.textMuted, marginTop: 2 },
   searchWrap: {
@@ -357,7 +410,7 @@ const styles = StyleSheet.create({
   },
   cartName: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
   priceEdit: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
-  priceEditLabel: { ...type.caption, color: colors.textMuted },
+  priceEditLabel: { ...type.caption, color: colors.textMuted, flexShrink: 0 },
   priceBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -374,6 +427,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
     padding: 0,
     minWidth: 40,
+    width: 96,
   },
   lineMeta: { ...type.caption, color: colors.textMuted, marginTop: 5 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

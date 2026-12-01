@@ -1,5 +1,5 @@
-import React from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,9 @@ import { colors, fonts, radius, shadow, spacing, tnum, type } from '../../theme'
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
 import { TrendChart } from '../../components/TrendChart';
+import { StockModal } from '../../components/StockModal';
+import { useAuth } from '../../store/AuthContext';
+import { confirmDialog } from '../../lib/dialog';
 
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -21,8 +24,14 @@ function fmtDate(ts: number) {
 export default function ProductDetail() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { products, getProductStats, deleteProduct } = useStore();
+  const { products, getProductStats, deleteProduct, addStock } = useStore();
+  const { isAdmin } = useAuth();
+  const [stockOpen, setStockOpen] = useState(false);
   const product = products.find((p) => p.id === id);
+  const stats = useMemo(
+    () => getProductStats(id ?? ''),
+    [getProductStats, id]
+  );
 
   if (!product) {
     return (
@@ -32,22 +41,21 @@ export default function ProductDetail() {
     );
   }
 
-  const stats = getProductStats(product.id);
   const unitProfit = product.price - product.cost;
   const unitMargin = product.price > 0 ? Math.round((unitProfit / product.price) * 100) : 0;
 
-  const confirmDelete = () => {
-    Alert.alert('Eliminar producto', `¿Eliminar "${product.name}"? Esta acción no se puede deshacer.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => {
-          deleteProduct(product.id);
-          router.back();
-        },
-      },
-    ]);
+  const confirmDelete = async () => {
+    if (
+      await confirmDialog(
+        'Eliminar producto',
+        `¿Eliminar "${product.name}"? Esta acción no se puede deshacer.`,
+        'Eliminar',
+        true
+      )
+    ) {
+      deleteProduct(product.id);
+      router.back();
+    }
   };
 
   return (
@@ -57,9 +65,13 @@ export default function ProductDetail() {
           <Icon name="arrowLeft" size={22} color={colors.text} />
         </PressableScale>
         <Text style={styles.topTitle}>Producto</Text>
-        <PressableScale style={styles.iconBtn} onPress={confirmDelete} to={0.9}>
-          <Icon name="trash" size={20} color={colors.danger} />
-        </PressableScale>
+        {isAdmin ? (
+          <PressableScale style={styles.iconBtn} onPress={confirmDelete} to={0.9}>
+            <Icon name="trash" size={20} color={colors.danger} />
+          </PressableScale>
+        ) : (
+          <View style={styles.iconBtn} />
+        )}
       </View>
 
       <ScrollView
@@ -82,21 +94,46 @@ export default function ProductDetail() {
               <Text style={styles.stockNum}>{product.stock}</Text>
               <Text style={styles.stockLabel}>en existencia</Text>
             </View>
+            <PressableScale style={styles.addStockBtn} onPress={() => setStockOpen(true)} to={0.95}>
+              <Icon name="plus" size={14} color={colors.primary} strokeWidth={2.6} />
+              <Text style={styles.addStockTxt}>Agregar stock</Text>
+            </PressableScale>
           </View>
         </Animated.View>
 
         {/* Precios y margen */}
-        <Animated.View entering={FadeInDown.duration(440).delay(60)} style={styles.priceCard}>
-          <PriceCell label="Costo" value={formatMoney(product.cost)} />
-          <View style={styles.vDivider} />
-          <PriceCell label="Precio" value={formatMoney(product.price)} />
-          <View style={styles.vDivider} />
-          <PriceCell
-            label={`Ganancia (${unitMargin}%)`}
-            value={formatMoney(unitProfit)}
-            tint={unitProfit >= 0 ? colors.success : colors.danger}
-          />
-        </Animated.View>
+        {isAdmin ? (
+          <Animated.View entering={FadeInDown.duration(440).delay(60)} style={styles.priceCard}>
+            <PriceCell label="Costo" value={formatMoney(product.cost)} />
+            <View style={styles.vDivider} />
+            <PriceCell label="Precio" value={formatMoney(product.price)} />
+            <View style={styles.vDivider} />
+            <PriceCell
+              label={`Ganancia (${unitMargin}%)`}
+              value={formatMoney(unitProfit)}
+              tint={unitProfit >= 0 ? colors.success : colors.danger}
+            />
+          </Animated.View>
+        ) : (
+          <Animated.View entering={FadeInDown.duration(440).delay(60)} style={styles.priceCard}>
+            <PriceCell label="Precio de venta" value={formatMoney(product.price)} />
+            <View style={styles.vDivider} />
+            <PriceCell label="Vendidos" value={String(product.sold)} />
+          </Animated.View>
+        )}
+
+        {isAdmin && product.cost <= 0 && (
+          <Animated.View entering={FadeInDown.duration(440).delay(75)}>
+            <PressableScale
+              style={styles.warn}
+              onPress={() => router.push(`/product/edit/${product.id}`)}
+              to={0.98}
+            >
+              <Icon name="alert" size={15} color={colors.danger} />
+              <Text style={styles.warnTxt}>Falta el costo: sin él la ganancia de este producto no es real. Toca para definirlo.</Text>
+            </PressableScale>
+          </Animated.View>
+        )}
 
         {product.priceVariable && (
           <Animated.View entering={FadeInDown.duration(440).delay(90)} style={styles.varNote}>
@@ -119,6 +156,8 @@ export default function ProductDetail() {
         )}
 
         {/* Histórico */}
+        {isAdmin && (
+        <>
         <Animated.View entering={FadeInDown.duration(460).delay(120)}>
           <Text style={styles.sectionTitle}>Histórico de ventas</Text>
           <View style={styles.card}>
@@ -162,7 +201,15 @@ export default function ProductDetail() {
             </View>
           )}
         </Animated.View>
+        </>
+        )}
       </ScrollView>
+
+      <StockModal
+        product={stockOpen ? product : null}
+        onClose={() => setStockOpen(false)}
+        onConfirm={(pid, delta) => addStock(pid, delta)}
+      />
 
       {/* Editar */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
@@ -233,6 +280,28 @@ const styles = StyleSheet.create({
   stockRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: spacing.sm },
   stockNum: { fontFamily: fonts.bold, fontSize: 20, color: colors.text, ...tnum },
   stockLabel: { ...type.caption, color: colors.textMuted },
+  addStockBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    marginTop: spacing.md,
+  },
+  addStockTxt: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.primary },
+  warn: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  warnTxt: { flex: 1, fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 18, color: colors.danger },
 
   priceCard: {
     flexDirection: 'row',

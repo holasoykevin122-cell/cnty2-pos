@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, Platform, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -17,7 +17,8 @@ import {
 import { StoreProvider } from '../store/StoreContext';
 import { AuthProvider, useAuth } from '../store/AuthContext';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { LoginScreen } from '../components/LoginScreen';
+import { LoginScreen, NoRoleScreen } from '../components/LoginScreen';
+import { ToastProvider } from '../components/Toast';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { colors } from '../theme';
 
@@ -32,13 +33,15 @@ function LoadingView() {
 
 /** Decide qué mostrar: carga, login (si hay Supabase y no hay sesión) o la app. */
 function RootNavigator() {
-  const { loading, session } = useAuth();
+  const { loading, session, role } = useAuth();
 
   if (isSupabaseConfigured && loading) return <LoadingView />;
   if (isSupabaseConfigured && !session) return <LoginScreen />;
+  if (isSupabaseConfigured && !role) return <NoRoleScreen />;
 
   return (
     <ErrorBoundary>
+    <ToastProvider>
     <StoreProvider>
       <StatusBar style="dark" />
       <Stack
@@ -63,6 +66,7 @@ function RootNavigator() {
         />
       </Stack>
     </StoreProvider>
+    </ToastProvider>
     </ErrorBoundary>
   );
 }
@@ -82,15 +86,32 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <AuthProvider>
-          <RootNavigator />
-        </AuthProvider>
+        {/* En la web la app se muestra como una columna de celular centrada */}
+        <View style={styles.webOuter}>
+          <View style={styles.webInner}>
+            <AuthProvider>
+              <RootNavigator />
+            </AuthProvider>
+          </View>
+        </View>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  webOuter: {
+    flex: 1,
+    backgroundColor: Platform.OS === 'web' ? '#E6E9EE' : colors.bg,
+  },
+  webInner: {
+    flex: 1,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? 560 : undefined,
+    alignSelf: 'center',
+    backgroundColor: colors.bg,
+    overflow: 'hidden',
+  },
   loading: {
     flex: 1,
     backgroundColor: colors.bg,

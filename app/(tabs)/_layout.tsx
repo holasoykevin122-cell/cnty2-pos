@@ -10,34 +10,48 @@ import Animated, {
 import { Icon, IconName } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
 import { colors, fonts } from '../../theme';
+import { useAuth } from '../../store/AuthContext';
 
-const TABS: { name: string; label: string; icon: IconName }[] = [
-  { name: 'index', label: 'Resumen', icon: 'chart' },
+type TabMeta = { name: string; label: string; icon: IconName; adminOnly?: boolean };
+
+/** Pestañas en el orden en que se muestran. Las "adminOnly" no existen para el empleado. */
+const ADMIN_TABS: TabMeta[] = [
+  { name: 'index', label: 'Resumen', icon: 'chart', adminOnly: true },
   { name: 'inventory', label: 'Inventario', icon: 'box' },
   { name: 'sell', label: 'Vender', icon: 'cart' },
-  { name: 'gastos', label: 'Gastos', icon: 'wallet' },
+  { name: 'finanzas', label: 'Finanzas', icon: 'wallet', adminOnly: true },
+];
+const EMPLOYEE_TABS: TabMeta[] = [
+  { name: 'sell', label: 'Vender', icon: 'cart' },
+  { name: 'inventory', label: 'Inventario', icon: 'box' },
 ];
 
 export default function TabsLayout() {
+  const { isAdmin } = useAuth();
+  const tabs = isAdmin ? ADMIN_TABS : EMPLOYEE_TABS;
+  const hidden = ADMIN_TABS.filter((t) => !tabs.some((x) => x.name === t.name));
   return (
     <Tabs
+      initialRouteName={isAdmin ? 'index' : 'sell'}
       screenOptions={{ headerShown: false }}
-      tabBar={(props) => <CustomTabBar {...props} />}
+      tabBar={(props) => <CustomTabBar {...props} tabs={tabs} />}
     >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="inventory" />
-      <Tabs.Screen name="sell" />
-      <Tabs.Screen name="gastos" />
+      {tabs.map((t) => (
+        <Tabs.Screen key={t.name} name={t.name} />
+      ))}
+      {hidden.map((t) => (
+        <Tabs.Screen key={t.name} name={t.name} options={{ href: null }} />
+      ))}
     </Tabs>
   );
 }
 
-function CustomTabBar({ state, navigation }: any) {
+function CustomTabBar({ state, navigation, tabs }: any) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {state.routes.map((route: any, index: number) => {
-        const meta = TABS.find((t) => t.name === route.name);
+        const meta = (tabs as TabMeta[]).find((t) => t.name === route.name);
         if (!meta) return null;
         const focused = state.index === index;
         return (

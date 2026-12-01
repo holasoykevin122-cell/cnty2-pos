@@ -25,7 +25,15 @@ export type IconName =
   | 'sparkle'
   | 'calendar'
   | 'logout'
-  | 'wallet';
+  | 'wallet'
+  | 'user'
+  | 'eye'
+  | 'eyeOff'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'alert'
+  | 'lock'
+  | 'list';
 
 type Props = {
   name: IconName;
@@ -200,6 +208,67 @@ function render(name: IconName, s: any) {
           <Path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" {...s} />
           <Path d="M3 5v14a2 2 0 0 0 2 2h16v-5" {...s} />
           <Path d="M18 12a2 2 0 0 0 0 4h4v-4z" {...s} />
+        </>
+      );
+    case 'user':
+      return (
+        <>
+          <Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" {...s} />
+          <Circle cx={12} cy={7} r={4} {...s} />
+        </>
+      );
+    case 'eye':
+      return (
+        <>
+          <Path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" {...s} />
+          <Circle cx={12} cy={12} r={3} {...s} />
+        </>
+      );
+    case 'eyeOff':
+      return (
+        <>
+          <Path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" {...s} />
+          <Line x1={1} y1={1} x2={23} y2={23} {...s} />
+        </>
+      );
+    case 'arrowUp':
+      return (
+        <>
+          <Line x1={12} y1={19} x2={12} y2={5} {...s} />
+          <Path d="M5 12l7-7 7 7" {...s} />
+        </>
+      );
+    case 'arrowDown':
+      return (
+        <>
+          <Line x1={12} y1={5} x2={12} y2={19} {...s} />
+          <Path d="M19 12l-7 7-7-7" {...s} />
+        </>
+      );
+    case 'alert':
+      return (
+        <>
+          <Path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" {...s} />
+          <Line x1={12} y1={9} x2={12} y2={13} {...s} />
+          <Line x1={12} y1={17} x2={12.01} y2={17} {...s} />
+        </>
+      );
+    case 'lock':
+      return (
+        <>
+          <Rect x={3} y={11} width={18} height={11} rx={2} {...s} />
+          <Path d="M7 11V7a5 5 0 0 1 10 0v4" {...s} />
+        </>
+      );
+    case 'list':
+      return (
+        <>
+          <Line x1={8} y1={6} x2={21} y2={6} {...s} />
+          <Line x1={8} y1={12} x2={21} y2={12} {...s} />
+          <Line x1={8} y1={18} x2={21} y2={18} {...s} />
+          <Line x1={3} y1={6} x2={3.01} y2={6} {...s} />
+          <Line x1={3} y1={12} x2={3.01} y2={12} {...s} />
+          <Line x1={3} y1={18} x2={3.01} y2={18} {...s} />
         </>
       );
     default:

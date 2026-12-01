@@ -1,5 +1,8 @@
 export type SizeSystem = 'letras' | 'numeros';
 
+/** Rol de la cuenta: el administrador ve todo el dinero; el empleado solo opera. */
+export type Role = 'admin' | 'employee';
+
 /** Conjuntos de tallas disponibles según el sistema elegido. */
 export const SIZE_SETS: Record<SizeSystem, string[]> = {
   letras: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
@@ -25,12 +28,33 @@ export type Product = {
   createdAt: number;
 };
 
-/** Gasto del negocio (renta, servicios, compras, etc.). */
+/**
+ * Categorías de gasto. La mercancía NO es una categoría: su costo ya se
+ * descuenta en cada venta ("costo de lo vendido"); registrarla aquí
+ * la contaría dos veces.
+ */
+export const EXPENSE_CATEGORIES = [
+  { key: 'Arriendo', color: '#2E4A7A' },
+  { key: 'Servicios', color: '#4A6CA6' },
+  { key: 'Nómina', color: '#3E7C5A' },
+  { key: 'Publicidad', color: '#9A7B4F' },
+  { key: 'Transporte', color: '#C0492E' },
+  { key: 'Empaque', color: '#7A6AA8' },
+  { key: 'Impuestos', color: '#5C626B' },
+  { key: 'Otros', color: '#9AA0A8' },
+] as const;
+
+export function categoryColor(key: string): string {
+  return EXPENSE_CATEGORIES.find((c) => c.key === key)?.color ?? '#9AA0A8';
+}
+
+/** Gasto del negocio (renta, servicios, etc.). */
 export type Expense = {
   id: string;
   date: number;
   concept: string;
   amount: number;
+  category: string;
 };
 
 export type Sale = {
@@ -46,6 +70,9 @@ export type Sale = {
     unitCost: number;
   }[];
   total: number;
+  /** Quién registró la venta (id y nombre de usuario). */
+  sellerId?: string;
+  sellerName?: string;
 };
 
 export type Period = 'day' | '7d' | '14d' | 'month';

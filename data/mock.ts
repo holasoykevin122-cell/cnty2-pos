@@ -121,11 +121,12 @@ export const initialProducts: Product[] = baseProducts.map((p, i) => {
 export function generateInitialExpenses(): Expense[] {
   const now = Date.now();
   return [
-    { id: 'e1', date: now - 1 * DAY, concept: 'Renta del local', amount: 850000 },
-    { id: 'e2', date: now - 2 * DAY, concept: 'Compra de mercancía', amount: 1200000 },
-    { id: 'e3', date: now - 3 * DAY, concept: 'Servicios (luz, agua)', amount: 180000 },
-    { id: 'e4', date: now - 5 * DAY, concept: 'Bolsas y empaque', amount: 95000 },
-    { id: 'e5', date: now - 9 * DAY, concept: 'Publicidad redes', amount: 120000 },
+    { id: 'e1', date: now - 1 * DAY, concept: 'Arriendo del local', amount: 850000, category: 'Arriendo' },
+    { id: 'e2', date: now - 2 * DAY, concept: 'Sueldo de la vendedora', amount: 600000, category: 'Nómina' },
+    { id: 'e3', date: now - 3 * DAY, concept: 'Luz y agua', amount: 180000, category: 'Servicios' },
+    { id: 'e4', date: now - 5 * DAY, concept: 'Bolsas y empaque', amount: 95000, category: 'Empaque' },
+    { id: 'e5', date: now - 9 * DAY, concept: 'Publicidad en redes', amount: 120000, category: 'Publicidad' },
+    { id: 'e6', date: now - 12 * DAY, concept: 'Domicilios', amount: 64000, category: 'Transporte' },
   ];
 }
 
@@ -164,9 +165,15 @@ export function generateInitialSales(products: Product[]): Sale[] {
         items.push({ productId: p.id, name: p.name, qty, unitPrice, unitCost: p.cost });
         total += qty * unitPrice;
       }
-      const ts =
-        now - d * DAY + Math.floor(9 * 60 * 60 * 1000 + rnd() * 9 * 60 * 60 * 1000);
-      sales.push({ id: `s${d}-${i}`, date: ts, items, total });
+      // Hora del día entre 9 a. m. y 6 p. m. del día d (nunca en el futuro).
+      const dayStart = new Date(now - d * DAY);
+      dayStart.setHours(0, 0, 0, 0);
+      const ts = Math.min(
+        now - 60 * 1000,
+        dayStart.getTime() + Math.floor(9 * 60 * 60 * 1000 + rnd() * 9 * 60 * 60 * 1000)
+      );
+      const seller = rnd() < 0.5 ? 'admin' : 'empleado';
+      sales.push({ id: `s${d}-${i}`, date: ts, items, total, sellerId: seller, sellerName: seller });
     }
   }
   return sales.sort((a, b) => b.date - a.date);

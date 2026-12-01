@@ -26,12 +26,15 @@ function mapExpense(r: any): Expense {
     id: r.id,
     concept: r.concept,
     amount: Number(r.amount),
+    category: r.category ?? 'Otros',
     date: r.created_at ? Date.parse(r.created_at) : Date.now(),
   };
 }
 
-function mapSale(r: any): Sale {
+function mapSale(r: any, sellers: Record<string, string> = {}): Sale {
   return {
+    sellerId: r.owner_id ?? undefined,
+    sellerName: r.owner_id ? sellers[r.owner_id] : undefined,
     id: r.id,
     date: r.created_at ? Date.parse(r.created_at) : Date.now(),
     total: Number(r.total),
@@ -54,14 +57,26 @@ export async function fetchProducts(): Promise<Product[]> {
   return (data ?? []).map(mapProduct);
 }
 
+/** id de usuario → nombre de usuario (solo el administrador puede leerlo). */
+export async function fetchSellers(): Promise<Record<string, string>> {
+  const { data, error } = await supabase!.from('profiles').select('id, username');
+  if (error) return {}; // sin la tabla de perfiles las ventas salen sin vendedor
+  const out: Record<string, string> = {};
+  (data ?? []).forEach((r: any) => (out[r.id] = r.username));
+  return out;
+}
+
 export async function fetchSales(): Promise<Sale[]> {
-  const { data, error } = await supabase!
-    .from('sales')
-    .select('id, total, created_at, sale_items ( product_id, name, qty, unit_price, unit_cost )')
-    .order('created_at', { ascending: false })
-    .limit(3000);
-  if (error) throw error;
-  return (data ?? []).map(mapSale);
+  const [sellers, res] = await Promise.all([
+    fetchSellers(),
+    supabase!
+      .from('sales')
+      .select('id, owner_id, total, created_at, sale_items ( product_id, name, qty, unit_price, unit_cost )')
+      .order('created_at', { ascending: false })
+      .limit(3000),
+  ]);
+  if (res.error) throw res.error;
+  return (res.data ?? []).map((r) => mapSale(r, sellers));
 }
 
 /** Sube una imagen local al bucket y devuelve su URL pública. */
@@ -153,18 +168,23 @@ export async function recordSaleRpc(items: CartLine[]): Promise<void> {
 export async function fetchExpenses(): Promise<Expense[]> {
   const { data, error } = await supabase!
     .from('expenses')
-    .select('id, concept, amount, created_at')
+    .select('id, concept, amount, category, created_at')
     .order('created_at', { ascending: false })
     .limit(2000);
   if (error) throw error;
   return (data ?? []).map(mapExpense);
 }
 
-export async function insertExpense(concept: string, amount: number): Promise<Expense> {
+export async function insertExpense(
+  concept: string,
+  amount: number,
+  category: string,
+  date: number
+): Promise<Expense> {
   const { data, error } = await supabase!
     .from('expenses')
-    .insert({ concept, amount })
-    .select('id, concept, amount, created_at')
+    .insert({ concept, amount, category, created_at: new Date(date).toISOString() })
+    .select('id, concept, amount, category, created_at')
     .single();
   if (error) throw error;
   return mapExpense(data);

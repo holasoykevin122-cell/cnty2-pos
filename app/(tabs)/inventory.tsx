@@ -10,15 +10,25 @@ import { formatMoney } from '../../data/config';
 import { colors, fonts, radius, shadow, spacing, tnum, type } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
+import { UserChip } from '../../components/UserChip';
+import { StockModal } from '../../components/StockModal';
+import { useAuth } from '../../store/AuthContext';
 
 export default function Inventory() {
   const insets = useSafeAreaInsets();
-  const { products } = useStore();
+  const { products, addStock } = useStore();
+  const { isAdmin } = useAuth();
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('Todos');
+  const [stockFor, setStockFor] = useState<Product | null>(null);
 
+  const LOW = '__low';
   const categories = useMemo(
-    () => ['Todos', ...Array.from(new Set(products.map((p) => p.category)))],
+    () => [
+      { key: 'Todos', label: 'Todos' },
+      { key: LOW, label: 'Stock bajo' },
+      ...Array.from(new Set(products.map((p) => p.category))).map((c) => ({ key: c, label: c })),
+    ],
     [products]
   );
 
@@ -26,13 +36,15 @@ export default function Inventory() {
     () =>
       products.filter(
         (p) =>
-          (cat === 'Todos' || p.category === cat) &&
+          (cat === 'Todos' || (cat === LOW ? p.stock <= 5 : p.category === cat)) &&
           p.name.toLowerCase().includes(query.toLowerCase())
       ),
     [products, query, cat]
   );
 
   const totalUnits = products.reduce((s, p) => s + p.stock, 0);
+  const lowCount = products.filter((p) => p.stock <= 5).length;
+  const invCost = products.reduce((s, p) => s + p.stock * p.cost, 0);
   const invValue = products.reduce((s, p) => s + p.stock * p.price, 0);
 
   return (
@@ -45,14 +57,25 @@ export default function Inventory() {
         ListHeaderComponent={
           <View>
             <Animated.View entering={FadeIn.duration(450)} style={styles.head}>
-              <Text style={styles.title}>Inventario</Text>
-              <Text style={styles.subtitle}>{products.length} productos en catálogo</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>Inventario</Text>
+                <Text style={styles.subtitle}>{products.length} productos en catálogo</Text>
+              </View>
+              <UserChip />
             </Animated.View>
 
             <Animated.View entering={FadeInDown.duration(450).delay(60)} style={styles.summary}>
               <SummaryCell label="Piezas en stock" value={String(totalUnits)} />
               <View style={styles.divider} />
-              <SummaryCell label="Valor inventario" value={formatMoney(invValue)} />
+              {isAdmin ? (
+                <>
+                  <SummaryCell label="Valor a costo" value={formatMoney(invCost)} />
+                  <View style={styles.divider} />
+                  <SummaryCell label="Valor a precio" value={formatMoney(invValue)} />
+                </>
+              ) : (
+                <SummaryCell label="Por reponer (≤5)" value={String(lowCount)} />
+              )}
             </Animated.View>
 
             <Animated.View entering={FadeInDown.duration(450).delay(120)} style={styles.searchWrap}>
@@ -70,19 +93,19 @@ export default function Inventory() {
               <FlatList
                 horizontal
                 data={categories}
-                keyExtractor={(c) => c}
+                keyExtractor={(c) => c.key}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
                 style={{ marginBottom: spacing.lg, marginHorizontal: -2, paddingHorizontal: 2 }}
                 renderItem={({ item }) => {
-                  const active = item === cat;
+                  const active = item.key === cat;
                   return (
                     <PressableScale
-                      onPress={() => setCat(item)}
+                      onPress={() => setCat(item.key)}
                       style={[styles.chip, active && styles.chipActive]}
                       to={0.94}
                     >
-                      <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{item}</Text>
+                      <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{item.label}</Text>
                     </PressableScale>
                   );
                 }}
@@ -95,7 +118,12 @@ export default function Inventory() {
             entering={FadeInDown.duration(400).delay(Math.min(index * 50, 400))}
             layout={LinearTransition.springify()}
           >
-            <ProductRow product={item} onPress={() => router.push(`/product/${item.id}`)} />
+            <ProductRow
+              product={item}
+              showCostAlert={isAdmin}
+              onPress={() => router.push(`/product/${item.id}`)}
+              onStock={() => setStockFor(item)}
+            />
           </Animated.View>
         )}
         ListEmptyComponent={
@@ -104,6 +132,12 @@ export default function Inventory() {
             <Text style={styles.emptyTxt}>No se encontraron productos</Text>
           </View>
         }
+      />
+
+      <StockModal
+        product={stockFor}
+        onClose={() => setStockFor(null)}
+        onConfirm={(id, delta) => addStock(id, delta)}
       />
 
       <PressableScale
@@ -134,7 +168,17 @@ function stockTone(stock: number) {
   return { bg: colors.successSoft, fg: colors.success, label: `${stock} pzs` };
 }
 
-function ProductRow({ product, onPress }: { product: Product; onPress: () => void }) {
+function ProductRow({
+  product,
+  onPress,
+  onStock,
+  showCostAlert,
+}: {
+  product: Product;
+  onPress: () => void;
+  onStock: () => void;
+  showCostAlert: boolean;
+}) {
   const tone = stockTone(product.stock);
   return (
     <PressableScale style={styles.row} onPress={onPress} to={0.98}>
@@ -161,13 +205,21 @@ function ProductRow({ product, onPress }: { product: Product; onPress: () => voi
               <Text style={styles.varTxt}>variable</Text>
             </View>
           )}
+          {showCostAlert && product.cost <= 0 && (
+            <View style={styles.noCostBadge}>
+              <Text style={styles.noCostTxt}>sin costo</Text>
+            </View>
+          )}
         </View>
       </View>
       <View style={styles.rowRight}>
         <View style={[styles.stockPill, { backgroundColor: tone.bg }]}>
           <Text style={[styles.stockTxt, { color: tone.fg }]}>{tone.label}</Text>
         </View>
-        <Icon name="chevronRight" size={18} color={colors.textSubtle} />
+        <PressableScale style={styles.stockBtn} onPress={onStock} to={0.88}>
+          <Icon name="plus" size={13} color={colors.primary} strokeWidth={2.8} />
+          <Text style={styles.stockBtnTxt}>Stock</Text>
+        </PressableScale>
       </View>
     </PressableScale>
   );
@@ -175,7 +227,7 @@ function ProductRow({ product, onPress }: { product: Product; onPress: () => voi
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  head: { marginBottom: spacing.lg },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
   title: { ...type.h1, color: colors.text },
   subtitle: { ...type.small, color: colors.textMuted, marginTop: 2 },
 
@@ -248,6 +300,18 @@ const styles = StyleSheet.create({
   },
   varTxt: { fontFamily: fonts.medium, fontSize: 10, color: colors.primary },
   rowRight: { alignItems: 'flex-end', gap: 8 },
+  stockBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  stockBtnTxt: { fontFamily: fonts.bold, fontSize: 12, color: colors.primary },
+  noCostBadge: { backgroundColor: colors.dangerSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm },
+  noCostTxt: { fontFamily: fonts.medium, fontSize: 10, color: colors.danger },
   stockPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   stockTxt: { fontFamily: fonts.semibold, fontSize: 12 },
 
