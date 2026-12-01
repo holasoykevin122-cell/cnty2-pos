@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Expense, Period, PERIODS, Product, Sale } from '../data/types';
+import { Expense, FixedExpense, MERCHANDISE, Period, PERIODS, Product, Sale } from '../data/types';
 import { useToast } from '../components/Toast';
-import { generateInitialExpenses, generateInitialSales, initialProducts } from '../data/mock';
+import { generateInitialExpenses, generateInitialFixed, generateInitialSales, initialProducts } from '../data/mock';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import {
@@ -14,6 +14,10 @@ import {
   recordSaleRpc,
   insertExpense,
   deleteExpenseDb,
+  fetchFixedExpenses,
+  insertFixedExpense,
+  updateFixedExpenseDb,
+  deleteFixedExpenseDb,
 } from './supabaseApi';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -58,7 +62,7 @@ export type FlowPoint = {
   tip: string;
   /** Entradas: ventas cobradas. */
   income: number;
-  /** Salidas: costo de la mercancía vendida + gastos. */
+  /** Salidas: mercancía + demás gastos. */
   outflow: number;
   cogs: number;
   expenses: number;
@@ -69,12 +73,12 @@ export type FlowPoint = {
 export type Finance = {
   /** Entradas: lo que vendiste. */
   revenue: number;
-  /** Costo de la mercancía que vendiste. */
+  /** Lo que pagaste por mercancía (gastos de categoría "Mercancía"). */
   cogs: number;
-  /** Ventas − costo de lo vendido. */
+  /** Ventas − mercancía. */
   grossProfit: number;
   grossMarginPct: number;
-  /** Gastos operativos (arriendo, nómina, servicios…). */
+  /** Demás gastos (arriendo, nómina, servicios…), sin la mercancía. */
   expenses: number;
   /** Lo que realmente queda: utilidad bruta − gastos. */
   net: number;
@@ -114,8 +118,14 @@ type StoreContextValue = {
   recordSale: (items: CartItem[]) => void;
   /** Suma (o resta, si es negativo) piezas al stock de un producto. */
   addStock: (id: string, delta: number) => void;
-  addExpense: (concept: string, amount: number, category: string, date?: number) => void;
+  addExpense: (concept: string, amount: number, category: string, date?: number, fixedId?: string | null) => void;
   deleteExpense: (id: string) => void;
+  fixedExpenses: FixedExpense[];
+  addFixedExpense: (v: Omit<FixedExpense, 'id'>) => void;
+  updateFixedExpense: (id: string, v: Omit<FixedExpense, 'id'>) => void;
+  deleteFixedExpense: (id: string) => void;
+  /** Registra el gasto fijo de un mes (con el monto de ese mes). */
+  payFixedExpense: (fixed: FixedExpense, amount: number, date: number) => void;
   getMetrics: (period: Period) => Metrics;
   getProductStats: (productId: string) => ProductStats;
   getDailyBreakdown: (period: Period) => DayRow[];
@@ -168,6 +178,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [expenses, setExpenses] = useState<Expense[]>(() =>
     isSupabaseConfigured ? [] : generateInitialExpenses()
   );
+  const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>(() =>
+    isSupabaseConfigured ? [] : generateInitialFixed()
+  );
 
   /**
    * Carga desde Supabase. Cada tabla se pide por separado: si una falla
@@ -175,10 +188,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    * El empleado solo carga productos: ventas y gastos son del administrador.
    */
   const loadAll = useCallback(async () => {
-    const [p, s, e] = await Promise.allSettled([
+    const [p, s, e, f] = await Promise.allSettled([
       fetchProducts(),
       isAdmin ? fetchSales() : Promise.resolve([] as Sale[]),
       isAdmin ? fetchExpenses() : Promise.resolve([] as Expense[]),
+      isAdmin ? fetchFixedExpenses() : Promise.resolve([] as FixedExpense[]),
     ]);
     if (p.status === 'fulfilled') setProducts(p.value);
     else console.warn('Error cargando productos:', p.reason);
@@ -186,6 +200,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     else console.warn('Error cargando ventas:', s.reason);
     if (e.status === 'fulfilled') setExpenses(e.value);
     else console.warn('Error cargando gastos:', e.reason);
+    if (f.status === 'fulfilled') setFixedExpenses(f.value);
+    else console.warn('Error cargando gastos fijos:', f.reason);
   }, [isAdmin]);
 
   // Carga inicial: desde Supabase (si hay sesión) o datos de ejemplo.
@@ -196,10 +212,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setProducts(initialProducts);
       setSales(generateInitialSales(initialProducts));
       setExpenses(generateInitialExpenses());
+      setFixedExpenses(generateInitialFixed());
     } else {
       setProducts([]);
       setSales([]);
       setExpenses([]);
+      setFixedExpenses([]);
     }
   }, [useSb, loadAll]);
 
@@ -333,11 +351,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addExpense = useCallback(
-    async (concept: string, amount: number, category: string, date: number = Date.now()) => {
+    async (
+      concept: string,
+      amount: number,
+      category: string,
+      date: number = Date.now(),
+      fixedId: string | null = null
+    ) => {
       if (!concept.trim() || amount <= 0) return;
       if (useSb) {
         try {
-          const created = await insertExpense(concept.trim(), amount, category, date);
+          const created = await insertExpense(concept.trim(), amount, category, date, fixedId);
           setExpenses((prev) => [created, ...prev]);
           toast('Gasto guardado');
         } catch (e) {
@@ -346,7 +370,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setExpenses((prev) => [
-          { id: 'e' + Date.now(), date, concept: concept.trim(), amount, category },
+          { id: 'e' + Date.now(), date, concept: concept.trim(), amount, category, fixedId },
           ...prev,
         ]);
         toast('Gasto guardado');
@@ -372,6 +396,74 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [useSb, toast]
+  );
+
+  const addFixedExpense = useCallback(
+    async (v: Omit<FixedExpense, 'id'>) => {
+      if (!v.concept.trim() || v.amount <= 0) return;
+      const clean = { ...v, concept: v.concept.trim() };
+      if (useSb) {
+        try {
+          const created = await insertFixedExpense(clean);
+          setFixedExpenses((prev) => [...prev, created]);
+          toast('Gasto fijo guardado');
+        } catch (e) {
+          console.warn(e);
+          toast('No se pudo guardar el gasto fijo', 'error');
+        }
+      } else {
+        setFixedExpenses((prev) => [...prev, { ...clean, id: 'f' + Date.now() }]);
+        toast('Gasto fijo guardado');
+      }
+    },
+    [useSb, toast]
+  );
+
+  const updateFixedExpense = useCallback(
+    async (id: string, v: Omit<FixedExpense, 'id'>) => {
+      if (!v.concept.trim() || v.amount <= 0) return;
+      const clean = { ...v, concept: v.concept.trim() };
+      if (useSb) {
+        try {
+          const updated = await updateFixedExpenseDb(id, clean);
+          setFixedExpenses((prev) => prev.map((f) => (f.id === id ? updated : f)));
+          toast('Gasto fijo actualizado');
+        } catch (e) {
+          console.warn(e);
+          toast('No se pudo actualizar el gasto fijo', 'error');
+        }
+      } else {
+        setFixedExpenses((prev) => prev.map((f) => (f.id === id ? { ...clean, id } : f)));
+        toast('Gasto fijo actualizado');
+      }
+    },
+    [useSb, toast]
+  );
+
+  const deleteFixedExpense = useCallback(
+    async (id: string) => {
+      if (useSb) {
+        try {
+          await deleteFixedExpenseDb(id);
+        } catch (e) {
+          console.warn(e);
+          toast('No se pudo eliminar el gasto fijo', 'error');
+          return;
+        }
+      }
+      setFixedExpenses((prev) => prev.filter((f) => f.id !== id));
+      // Los gastos ya registrados se conservan (solo pierden el vínculo)
+      setExpenses((prev) => prev.map((e) => (e.fixedId === id ? { ...e, fixedId: null } : e)));
+      toast('Gasto fijo eliminado');
+    },
+    [useSb, toast]
+  );
+
+  const payFixedExpense = useCallback(
+    (fixed: FixedExpense, amount: number, date: number) => {
+      addExpense(fixed.concept, amount, fixed.category, date, fixed.id);
+    },
+    [addExpense]
   );
 
   const getMetrics = useCallback(
@@ -615,14 +707,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const getFinance = useCallback(
     (start: number, end: number): Finance => {
       const todayStart = startOfDay(Date.now());
-      const saleCost = (s: Sale) => s.items.reduce((a, it) => a + it.qty * it.unitCost, 0);
-
       const totals = (from: number, to: number) => {
         const ss = sales.filter((s) => s.date >= from && s.date < to);
         const ee = expenses.filter((e) => e.date >= from && e.date < to);
         const revenue = ss.reduce((a, s) => a + s.total, 0);
-        const cogs = ss.reduce((a, s) => a + saleCost(s), 0);
-        const exp = ee.reduce((a, e) => a + e.amount, 0);
+        const cogs = ee.filter((e) => e.category === MERCHANDISE).reduce((a, e) => a + e.amount, 0);
+        const exp = ee.filter((e) => e.category !== MERCHANDISE).reduce((a, e) => a + e.amount, 0);
         return { ss, ee, revenue, cogs, exp, net: revenue - cogs - exp };
       };
 
@@ -632,11 +722,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const grossMarginPct = cur.revenue > 0 ? grossProfit / cur.revenue : 0;
       const net = grossProfit - cur.exp;
 
-      // Gastos por categoría
+      // Gastos por categoría (todas, incluida la mercancía)
       const catMap = new Map<string, number>();
       cur.ee.forEach((e) => catMap.set(e.category, (catMap.get(e.category) || 0) + e.amount));
+      const totalOut = cur.cogs + cur.exp;
       const byCategory = [...catMap.entries()]
-        .map(([category, amount]) => ({ category, amount, pct: cur.exp > 0 ? amount / cur.exp : 0 }))
+        .map(([category, amount]) => ({ category, amount, pct: totalOut > 0 ? amount / totalOut : 0 }))
         .sort((a, b) => b.amount - a.amount);
 
       // Flujo: diario (hasta 31 días) o semanal si el rango es más largo
@@ -648,8 +739,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const ss = cur.ss.filter((s) => s.date >= t && s.date < tEnd);
         const ee = cur.ee.filter((e) => e.date >= t && e.date < tEnd);
         const income = ss.reduce((a, s) => a + s.total, 0);
-        const cogs = ss.reduce((a, s) => a + saleCost(s), 0);
-        const expAmt = ee.reduce((a, e) => a + e.amount, 0);
+        const cogs = ee.filter((e) => e.category === MERCHANDISE).reduce((a, e) => a + e.amount, 0);
+        const expAmt = ee.filter((e) => e.category !== MERCHANDISE).reduce((a, e) => a + e.amount, 0);
         const d = new Date(t);
         const label =
           step === 7
@@ -707,7 +798,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             title: first ? `${first.name}${extra > 0 ? ` +${extra} más` : ''}` : 'Venta',
             subtitle: `${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}${s.sellerName ? ` · ${s.sellerName}` : ''}`,
             amount: s.total,
-            profit: s.items.reduce((a, it) => a + it.qty * (it.unitPrice - it.unitCost), 0),
             items: s.items.map((it) => ({ name: it.name, qty: it.qty, unitPrice: it.unitPrice })),
           });
         });
@@ -730,8 +820,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger }),
-    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger]
+    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger }),
+    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

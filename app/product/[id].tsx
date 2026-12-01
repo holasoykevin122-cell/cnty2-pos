@@ -102,7 +102,7 @@ export default function ProductDetail() {
         </Animated.View>
 
         {/* Precios y margen */}
-        {isAdmin ? (
+        {isAdmin && product.cost > 0 ? (
           <Animated.View entering={FadeInDown.duration(440).delay(60)} style={styles.priceCard}>
             <PriceCell label="Costo" value={formatMoney(product.cost)} />
             <View style={styles.vDivider} />
@@ -119,19 +119,6 @@ export default function ProductDetail() {
             <PriceCell label="Precio de venta" value={formatMoney(product.price)} />
             <View style={styles.vDivider} />
             <PriceCell label="Vendidos" value={String(product.sold)} />
-          </Animated.View>
-        )}
-
-        {isAdmin && product.cost <= 0 && (
-          <Animated.View entering={FadeInDown.duration(440).delay(75)}>
-            <PressableScale
-              style={styles.warn}
-              onPress={() => router.push(`/product/edit/${product.id}`)}
-              to={0.98}
-            >
-              <Icon name="alert" size={15} color={colors.danger} />
-              <Text style={styles.warnTxt}>Falta el costo: sin él la ganancia de este producto no es real. Toca para definirlo.</Text>
-            </PressableScale>
           </Animated.View>
         )}
 
@@ -164,11 +151,13 @@ export default function ProductDetail() {
             <View style={styles.statsRow}>
               <StatCell label="Vendidos" value={String(stats.unitsSold)} />
               <StatCell label="Ingresos" value={formatMoney(stats.revenue)} />
-              <StatCell
-                label="Ganancia"
-                value={formatMoney(stats.profit)}
-                tint={colors.success}
-              />
+              {product.cost > 0 && (
+                <StatCell
+                  label="Ganancia est."
+                  value={formatMoney(stats.profit)}
+                  tint={colors.success}
+                />
+              )}
             </View>
             <View style={styles.hr} />
             <Text style={styles.chartHint}>Ingresos · últimos 14 días</Text>

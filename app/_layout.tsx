@@ -61,6 +61,10 @@ function RootNavigator() {
           options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
         />
         <Stack.Screen
+          name="fixed"
+          options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+        />
+        <Stack.Screen
           name="expense/new"
           options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
         />

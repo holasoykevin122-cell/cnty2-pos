@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { LedgerEntry, periodRange, useStore } from '../../store/StoreContext';
-import { categoryColor, Period, PERIODS } from '../../data/types';
+import { categoryColor, FixedExpense, MERCHANDISE, Period, PERIODS } from '../../data/types';
 import { formatMoney } from '../../data/config';
 import { colors, fonts, radius, shadow, spacing, tnum, type } from '../../theme';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -49,7 +49,7 @@ export default function FinanzasGate() {
 
 function Finanzas() {
   const insets = useSafeAreaInsets();
-  const { getFinance, getLedger, deleteExpense } = useStore();
+  const { getFinance, getLedger, deleteExpense, expenses, fixedExpenses, payFixedExpense } = useStore();
   const [period, setPeriod] = useState<Period>('month');
   const [range, setRange] = useState<DateRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -69,6 +69,14 @@ function Finanzas() {
         filter === 'all' ? true : filter === 'in' ? e.kind === 'sale' : e.kind === 'expense'
       ),
     [ledger, filter]
+  );
+
+  const merchBuys = useMemo(
+    () =>
+      expenses
+        .filter((e) => e.category === MERCHANDISE && e.date >= win.start && e.date < win.end)
+        .sort((a, b) => b.date - a.date),
+    [expenses, win]
   );
 
   const winning = fin.net >= 0;
@@ -171,7 +179,7 @@ function Finanzas() {
           <View style={styles.hr} />
 
           <PnlRow label="Ventas" hint="lo que entró" value={fin.revenue} sign="+" color={colors.text} />
-          <PnlRow label="Costo de la mercancía vendida" hint="lo que te costaron las piezas" value={fin.cogs} sign="−" color={colors.danger} />
+          <PnlRow label="Mercancía" hint="lo que pagaste por mercancía" value={fin.cogs} sign="−" color={colors.danger} />
           <PnlRow
             label="Utilidad bruta"
             hint={`margen ${Math.round(fin.grossMarginPct * 100)}%`}
@@ -180,7 +188,7 @@ function Finanzas() {
             color={colors.primary}
             strong
           />
-          <PnlRow label="Gastos del negocio" hint="arriendo, nómina, servicios…" value={fin.expenses} sign="−" color={colors.danger} />
+          <PnlRow label="Otros gastos" hint="arriendo, nómina, servicios…" value={fin.expenses} sign="−" color={colors.danger} />
           <PnlRow label="Utilidad neta" hint="lo que realmente queda" value={Math.abs(fin.net)} sign={winning ? '' : '−'} color={winning ? colors.success : colors.danger} strong last />
 
           <View style={styles.hr} />
@@ -203,6 +211,49 @@ function Finanzas() {
           <PressableScale style={styles.addBtn} onPress={() => router.push('/expense/new')} to={0.97}>
             <Icon name="plus" size={18} color={colors.onPrimary} strokeWidth={2.6} />
             <Text style={styles.addTxt}>Agregar gasto</Text>
+          </PressableScale>
+        </Animated.View>
+
+        {/* Gastos fijos del mes */}
+        <Animated.View entering={FadeInDown.duration(480).delay(200)}>
+          <FixedMonthCard
+            fixed={fixedExpenses}
+            expenses={expenses}
+            onPay={(f, amount, date) => payFixedExpense(f, amount, date)}
+          />
+        </Animated.View>
+
+        {/* Compras de mercancía */}
+        <Animated.View entering={FadeInDown.duration(480).delay(230)} style={[styles.card, { marginTop: spacing.lg }]}>
+          <View style={styles.cardHead}>
+            <Text style={styles.sectionTitle}>Compras de mercancía</Text>
+            <Text style={styles.sectionHint}>{periodLabel}</Text>
+          </View>
+          {merchBuys.length === 0 ? (
+            <Text style={styles.muted}>Aún no registras compras de mercancía en este periodo.</Text>
+          ) : (
+            <>
+              <Text style={styles.merchTotal}>{formatMoney(fin.cogs)}</Text>
+              <Text style={styles.muted}>
+                {merchBuys.length} {merchBuys.length === 1 ? 'compra' : 'compras'} en el periodo
+              </Text>
+              <View style={{ marginTop: spacing.md }}>
+                {merchBuys.slice(0, 4).map((m) => (
+                  <View key={m.id} style={styles.merchRow}>
+                    <View style={[styles.catDot, { backgroundColor: categoryColor(MERCHANDISE) }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.concept} numberOfLines={1}>{m.concept}</Text>
+                      <Text style={styles.date}>{fmtDate(m.date)}</Text>
+                    </View>
+                    <Text style={styles.fixedAmt}>{formatMoney(m.amount)}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+          <PressableScale style={styles.addMerch} onPress={() => router.push('/expense/new')} to={0.97}>
+            <Icon name="plus" size={15} color={colors.primary} strokeWidth={2.6} />
+            <Text style={styles.addMerchTxt}>Agregar compra de mercancía</Text>
           </PressableScale>
         </Animated.View>
 
@@ -349,9 +400,6 @@ function Finanzas() {
                       <Text style={[styles.amount, { color: e.amount >= 0 ? colors.success : colors.danger }]}>
                         {e.amount >= 0 ? '+' : '−'}{formatMoney(Math.abs(e.amount))}
                       </Text>
-                      {e.kind === 'sale' && e.profit !== undefined && (
-                        <Text style={styles.rowProfit}>gana {formatMoney(e.profit)}</Text>
-                      )}
                     </View>
                     {e.kind === 'expense' && (
                       <PressableScale style={styles.del} onPress={() => confirmDelete(e)} to={0.85}>
@@ -382,6 +430,158 @@ function Finanzas() {
           )}
         </Animated.View>
       </ScrollView>
+    </View>
+  );
+}
+
+const MESES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/**
+ * Gastos fijos (arriendo, nómina, servicios…) de un mes. Cada mes se puede
+ * ajustar el monto antes de registrarlo; lo registrado pasa a ser un gasto normal.
+ */
+function FixedMonthCard({
+  fixed,
+  expenses,
+  onPay,
+}: {
+  fixed: FixedExpense[];
+  expenses: { fixedId?: string | null; date: number; amount: number }[];
+  onPay: (f: FixedExpense, amount: number, date: number) => void;
+}) {
+  const now = new Date();
+  const [month, setMonth] = useState(new Date(now.getFullYear(), now.getMonth(), 1).getTime());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState('');
+
+  const mStart = month;
+  const mEnd = new Date(new Date(month).getFullYear(), new Date(month).getMonth() + 1, 1).getTime();
+  const isCurrent = mStart === new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const label = `${MESES_LARGO[new Date(month).getMonth()]} ${new Date(month).getFullYear()}`;
+  const shift = (d: number) => {
+    const m = new Date(month);
+    setMonth(new Date(m.getFullYear(), m.getMonth() + d, 1).getTime());
+    setEditing(null);
+  };
+
+  // Fecha con la que se registra: hoy si es el mes actual; si no, mitad de ese mes
+  const payDate = () => (isCurrent ? Date.now() : mStart + 14 * 24 * 60 * 60 * 1000);
+
+  const paidOf = (f: FixedExpense) =>
+    expenses.find((e) => e.fixedId === f.id && e.date >= mStart && e.date < mEnd);
+
+  const rows = fixed.map((f) => ({ f, paid: paidOf(f) }));
+  const pending = rows.filter((r) => !r.paid);
+  const totalMonth = rows.reduce((a, r) => a + (r.paid ? r.paid.amount : r.f.amount), 0);
+  const paidTotal = rows.reduce((a, r) => a + (r.paid ? r.paid.amount : 0), 0);
+
+  const startEdit = (f: FixedExpense) => {
+    setEditing(f.id);
+    setText(String(f.amount));
+  };
+  const confirm = (f: FixedExpense) => {
+    const n = parseInt(text.replace(/[^\d]/g, ''), 10) || 0;
+    if (n <= 0) return;
+    onPay(f, n, payDate());
+    setEditing(null);
+  };
+
+  return (
+    <View style={[styles.card, { marginTop: spacing.lg }]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.sectionTitle}>Gastos fijos</Text>
+        <PressableScale style={styles.cfgBtn} onPress={() => router.push('/fixed')} to={0.94}>
+          <Icon name="edit" size={13} color={colors.primary} />
+          <Text style={styles.cfgTxt}>Configurar</Text>
+        </PressableScale>
+      </View>
+
+      <View style={styles.monthNav}>
+        <PressableScale style={styles.navBtn} onPress={() => shift(-1)} to={0.88}>
+          <Icon name="arrowLeft" size={16} color={colors.text} />
+        </PressableScale>
+        <Text style={styles.monthLbl}>{label}</Text>
+        <PressableScale
+          style={[styles.navBtn, isCurrent && { opacity: 0.35 }]}
+          onPress={() => !isCurrent && shift(1)}
+          to={0.88}
+        >
+          <Icon name="chevronRight" size={16} color={colors.text} />
+        </PressableScale>
+      </View>
+
+      {fixed.length === 0 ? (
+        <View style={styles.empty}>
+          <Icon name="wallet" size={26} color={colors.textSubtle} />
+          <Text style={styles.emptyTxt}>Aún no tienes gastos fijos</Text>
+          <PressableScale style={styles.addFixedBtn} onPress={() => router.push('/fixed')} to={0.96}>
+            <Icon name="plus" size={15} color={colors.onPrimary} strokeWidth={2.6} />
+            <Text style={styles.addFixedTxt}>Crear gastos fijos</Text>
+          </PressableScale>
+        </View>
+      ) : (
+        <>
+          <Text style={styles.fixedSummary}>
+            {pending.length === 0
+              ? `Todo pagado · ${formatMoney(paidTotal)}`
+              : `${formatMoney(paidTotal)} pagado de ${formatMoney(totalMonth)} · faltan ${pending.length}`}
+          </Text>
+          {rows.map(({ f, paid }) => (
+            <View key={f.id} style={styles.fixedRow}>
+              <View style={[styles.catDot, { backgroundColor: categoryColor(f.category) }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.concept} numberOfLines={1}>{f.concept}</Text>
+                <Text style={styles.date}>{f.category}</Text>
+              </View>
+              {paid ? (
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={styles.fixedAmt}>{formatMoney(paid.amount)}</Text>
+                  <View style={styles.paidPill}>
+                    <Icon name="check" size={11} color={colors.success} strokeWidth={3} />
+                    <Text style={styles.paidTxt}>Pagado</Text>
+                  </View>
+                </View>
+              ) : editing === f.id ? (
+                <View style={styles.editWrap}>
+                  <View style={styles.amtBox}>
+                    <Text style={styles.amtCur}>$</Text>
+                    <TextInput
+                      value={text}
+                      onChangeText={setText}
+                      keyboardType="numeric"
+                      autoFocus
+                      selectTextOnFocus
+                      style={styles.amtInput}
+                    />
+                  </View>
+                  <PressableScale style={styles.okBtn} onPress={() => confirm(f)} to={0.9}>
+                    <Icon name="check" size={16} color={colors.onPrimary} strokeWidth={3} />
+                  </PressableScale>
+                  <PressableScale style={styles.noBtn} onPress={() => setEditing(null)} to={0.9}>
+                    <Icon name="x" size={15} color={colors.textMuted} />
+                  </PressableScale>
+                </View>
+              ) : (
+                <View style={{ alignItems: 'flex-end', gap: 5 }}>
+                  <Text style={styles.fixedAmt}>{formatMoney(f.amount)}</Text>
+                  <PressableScale style={styles.payBtn} onPress={() => startEdit(f)} to={0.94}>
+                    <Text style={styles.payTxt}>Registrar</Text>
+                  </PressableScale>
+                </View>
+              )}
+            </View>
+          ))}
+          {pending.length > 1 && (
+            <PressableScale
+              style={styles.payAll}
+              onPress={() => pending.forEach((r) => onPay(r.f, r.f.amount, payDate()))}
+              to={0.97}
+            >
+              <Text style={styles.payAllTxt}>Registrar todos los pendientes ({formatMoney(pending.reduce((a, r) => a + r.f.amount, 0))})</Text>
+            </PressableScale>
+          )}
+        </>
+      )}
     </View>
   );
 }
@@ -572,6 +772,33 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
   },
   moreTxt: { fontFamily: fonts.semibold, fontSize: 13.5, color: colors.primary },
+
+  merchTotal: { fontFamily: fonts.extrabold, fontSize: 26, color: colors.text, letterSpacing: -0.5, ...tnum },
+  merchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  addMerch: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.primarySoft, borderRadius: radius.md, paddingVertical: spacing.md, marginTop: spacing.lg },
+  addMerchTxt: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.primary },
+  cfgBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.primarySoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  cfgTxt: { fontFamily: fonts.bold, fontSize: 12, color: colors.primary },
+  monthNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
+  navBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  monthLbl: { fontFamily: fonts.bold, fontSize: 15, color: colors.text, textTransform: 'capitalize' },
+  fixedSummary: { ...type.caption, color: colors.textMuted, marginBottom: spacing.sm },
+  fixedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
+  fixedAmt: { fontFamily: fonts.bold, fontSize: 14, color: colors.text, ...tnum },
+  paidPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.successSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, marginTop: 4 },
+  paidTxt: { fontFamily: fonts.bold, fontSize: 11, color: colors.success },
+  payBtn: { backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill },
+  payTxt: { fontFamily: fonts.bold, fontSize: 12, color: colors.onPrimary },
+  editWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  amtBox: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.primary, borderRadius: radius.md, paddingHorizontal: 8, height: 38, width: 112 },
+  amtCur: { fontFamily: fonts.semibold, fontSize: 13, color: colors.textMuted },
+  amtInput: { flex: 1, minWidth: 0, fontFamily: fonts.bold, fontSize: 14, color: colors.text, padding: 0, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null) },
+  okBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
+  noBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  payAll: { backgroundColor: colors.primarySoft, borderRadius: radius.md, paddingVertical: spacing.md, alignItems: 'center', marginTop: spacing.sm },
+  payAllTxt: { fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
+  addFixedBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, paddingHorizontal: spacing.lg, paddingVertical: 10, borderRadius: radius.pill, marginTop: 4 },
+  addFixedTxt: { fontFamily: fonts.bold, fontSize: 13, color: colors.onPrimary },
 
   empty: { alignItems: 'center', paddingVertical: 36, gap: 10 },
   emptyTxt: { ...type.body, color: colors.textMuted },

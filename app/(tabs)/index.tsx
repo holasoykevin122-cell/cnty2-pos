@@ -73,7 +73,6 @@ function Dashboard() {
     ? range.label
     : PERIODS.find((p) => p.key === period)!.label.toLowerCase();
   const lowStock = products.filter((p) => p.stock > 0 && p.stock <= 5).length;
-  const noCost = products.filter((p) => p.cost <= 0).length;
   const outflow = fin.cogs + fin.expenses;
   const netDelta = fin.prevNet !== 0 ? (fin.net - fin.prevNet) / Math.abs(fin.prevNet) : null;
 
@@ -208,17 +207,6 @@ function Dashboard() {
               : `${m.deltaPct >= 0 ? '+' : ''}${Math.round(m.deltaPct * 100)}% vs. periodo anterior`}
           </Text>
 
-          <View style={styles.profitChip}>
-            <Icon name="sparkle" size={14} color={colors.success} />
-            <Text style={styles.profitTxt}>
-              Ganancia <Text style={styles.profitVal}>{formatMoney(m.profit)}</Text>
-            </Text>
-            <View style={styles.profitDivider} />
-            <Text style={styles.profitTxt}>
-              margen <Text style={styles.profitVal}>{Math.round(m.marginPct * 100)}%</Text>
-            </Text>
-          </View>
-
           <View style={{ marginTop: spacing.lg }}>
             <TrendChart data={m.series} />
           </View>
@@ -234,19 +222,6 @@ function Dashboard() {
           </View>
         </View>
       </Animated.View>
-
-      {/* Productos sin costo (los crea el empleado: falta que definas el costo) */}
-      {noCost > 0 && (
-        <Animated.View entering={FadeInDown.duration(440).delay(180)} style={styles.block}>
-          <Pressable style={styles.alert} onPress={() => router.push('/inventory')}>
-            <Icon name="alert" size={15} color={colors.danger} />
-            <Text style={styles.alertTxt}>
-              {noCost} {noCost === 1 ? 'producto sin costo' : 'productos sin costo'}: sin el costo la ganancia no es real
-            </Text>
-            <Icon name="chevronRight" size={16} color={colors.textSubtle} />
-          </Pressable>
-        </Animated.View>
-      )}
 
       {/* Stock bajo */}
       {lowStock > 0 && (
@@ -264,7 +239,7 @@ function Dashboard() {
       {/* Ganancia por día */}
       <Animated.View entering={FadeInDown.duration(460).delay(220)} style={styles.block}>
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Ganancia por día</Text>
+          <Text style={styles.sectionTitle}>Ventas por día</Text>
           <Text style={styles.sectionHint}>{periodLabel}</Text>
         </View>
         <View style={styles.listCard}>
@@ -284,9 +259,6 @@ function Dashboard() {
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={[styles.dayRevenue, noSales && styles.dayMuted]}>
                     {formatMoney(d.revenue)}
-                  </Text>
-                  <Text style={[styles.dayProfit, noSales && styles.dayMuted]}>
-                    {noSales ? '—' : `+${formatMoney(d.profit)} · ${Math.round(d.marginPct * 100)}%`}
                   </Text>
                 </View>
               </View>

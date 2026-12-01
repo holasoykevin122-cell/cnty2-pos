@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useStore } from '../../store/StoreContext';
 import { config } from '../../data/config';
-import { EXPENSE_CATEGORIES } from '../../data/types';
+import { EXPENSE_CATEGORIES, MERCHANDISE } from '../../data/types';
 import { useAuth } from '../../store/AuthContext';
 import { notify } from '../../lib/dialog';
 import { colors, fonts, radius, shadow, spacing, type } from '../../theme';
@@ -37,18 +37,37 @@ export default function NewExpenseGate() {
 
 function NewExpense() {
   const insets = useSafeAreaInsets();
-  const { addExpense } = useStore();
+  const { addExpense, expenses } = useStore();
+  const [qty, setQty] = useState('');
+  const [supplier, setSupplier] = useState('');
   const [concept, setConcept] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<string>('Arriendo');
+  const [category, setCategory] = useState<string>('Mercancía');
   const [back, setBack] = useState(0);
+
+  // Compras de mercancía anteriores (para repetirlas con un toque)
+  const recentMerch = useMemo(() => {
+    const seen = new Set<string>();
+    expenses
+      .filter((e) => e.category === MERCHANDISE)
+      .sort((a, b) => b.date - a.date)
+      .forEach((e) => seen.add(e.concept.split(/ ×| · /)[0].trim()));
+    return [...seen].slice(0, 6);
+  }, [expenses]);
 
   const amountNum = parseInt(amount.replace(/[^\d]/g, ''), 10) || 0;
 
   const submit = () => {
     if (!concept.trim()) return notify('Falta el concepto', '¿En qué fue el gasto?');
     if (amountNum <= 0) return notify('Falta el monto', 'Escribe cuánto gastaste.');
-    addExpense(concept, amountNum, category, Date.now() - back * DAY);
+    // En mercancía se arma el detalle: qué compraste, cuántas piezas y a quién
+    let label = concept.trim();
+    if (category === MERCHANDISE) {
+      const q = parseInt(qty.replace(/[^\d]/g, ''), 10) || 0;
+      if (q > 0) label += ` ×${q}`;
+      if (supplier.trim()) label += ` · ${supplier.trim()}`;
+    }
+    addExpense(label, amountNum, category, Date.now() - back * DAY);
     router.back();
   };
 
@@ -83,16 +102,53 @@ function NewExpense() {
               })}
             </View>
 
-            <Text style={[styles.label, { marginTop: spacing.xl }]}>¿En qué gastaste?</Text>
+            <Text style={[styles.label, { marginTop: spacing.xl }]}>
+              {category === MERCHANDISE ? '¿Qué compraste?' : '¿En qué gastaste?'}
+            </Text>
             <TextInput
               value={concept}
               onChangeText={setConcept}
-              placeholder="Ej. Arriendo del local de diciembre"
+              placeholder={category === MERCHANDISE ? 'Ej. Jeans skinny tiro alto' : 'Ej. Arriendo del local de diciembre'}
               placeholderTextColor={colors.textSubtle}
               style={styles.input}
             />
+            {category === MERCHANDISE && recentMerch.length > 0 && (
+              <View style={styles.sugRow}>
+                {recentMerch.map((m) => (
+                  <PressableScale key={m} style={styles.sug} onPress={() => setConcept(m)} to={0.94}>
+                    <Text style={styles.sugTxt}>{m}</Text>
+                  </PressableScale>
+                ))}
+              </View>
+            )}
 
-            <Text style={[styles.label, { marginTop: spacing.xl }]}>Monto</Text>
+            {category === MERCHANDISE && (
+              <View style={styles.twoCols}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { marginTop: spacing.xl }]}>Piezas (opcional)</Text>
+                  <TextInput
+                    value={qty}
+                    onChangeText={setQty}
+                    placeholder="Ej. 20"
+                    placeholderTextColor={colors.textSubtle}
+                    keyboardType="numeric"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={{ flex: 1.4 }}>
+                  <Text style={[styles.label, { marginTop: spacing.xl }]}>Proveedor (opcional)</Text>
+                  <TextInput
+                    value={supplier}
+                    onChangeText={setSupplier}
+                    placeholder="Ej. Textiles del Norte"
+                    placeholderTextColor={colors.textSubtle}
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+            )}
+
+            <Text style={[styles.label, { marginTop: spacing.xl }]}>{category === MERCHANDISE ? 'Cuánto pagaste' : 'Monto'}</Text>
             <View style={styles.amountBox}>
               <Text style={styles.cur}>{config.currencySymbol}</Text>
               <TextInput
@@ -125,7 +181,9 @@ function NewExpense() {
             <View style={styles.note}>
               <Icon name="alert" size={15} color={colors.clay} />
               <Text style={styles.noteTxt}>
-                No registres aquí la compra de mercancía: su costo ya se descuenta solo en cada venta.
+                {category === 'Mercancía'
+                  ? 'Registra aquí lo que pagas por mercancía: se descuenta de tus ganancias en Finanzas.'
+                  : 'Para arriendo, nómina o servicios que se repiten cada mes usa Gastos fijos en Finanzas.'}
               </Text>
             </View>
           </Animated.View>
@@ -174,6 +232,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
   },
+  twoCols: { flexDirection: 'row', gap: spacing.md },
   sugRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
   sug: {
     flexDirection: 'row',

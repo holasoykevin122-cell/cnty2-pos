@@ -230,7 +230,7 @@ export default function Sell() {
                         />
                       </View>
                     </View>
-                    {isAdmin ? (
+                    {isAdmin && item.product.cost > 0 ? (
                       <Text style={styles.lineMeta}>
                         costo {formatMoney(item.product.cost)} ·{' '}
                         <Text style={{ color: good ? colors.success : colors.danger, fontFamily: fonts.bold }}>
@@ -254,10 +254,10 @@ export default function Sell() {
             }}
           />}
 
-          {isAdmin && <View style={styles.profitSummary}>
+          {isAdmin && cart.some((it) => it.product.cost > 0) && <View style={styles.profitSummary}>
             <View style={styles.profitLeft}>
               <Icon name="sparkle" size={15} color={colors.success} />
-              <Text style={styles.profitSummaryLabel}>Ganancia de esta venta</Text>
+              <Text style={styles.profitSummaryLabel}>Margen de esta venta</Text>
             </View>
             <Text style={styles.profitSummaryVal}>
               {formatMoney(profit)} · {marginPct}%

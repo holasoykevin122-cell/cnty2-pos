@@ -31,8 +31,10 @@ Para la nube, sigue [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
 - **Resumen:** cuánto entró, cuánto salió y cuánto te queda; ventas con gráfica
   interactiva (toca un día para ver su valor), ventas por vendedor y alertas
   (stock bajo, productos sin costo).
-- **Finanzas:** estado de resultados, punto de equilibrio, flujo de entradas y salidas,
-  dona de gastos por categoría y movimientos (ventas y gastos) con filtro.
+- **Finanzas:** estado de resultados (ventas − mercancía − otros gastos), **gastos fijos por mes**
+  (arriendo, nómina, servicios: se configuran una vez y cada mes se registran ajustando el monto),
+  **compras de mercancía** con detalle (qué, piezas, proveedor), punto de equilibrio, flujo de
+  entradas y salidas, dona de gastos por categoría y movimientos con filtro.
 - **Inventario:** búsqueda, filtros (incluye *Stock bajo*), **+ Stock** rápido en cada
   producto y valor del inventario a costo y a precio (solo administrador).
 - **Producto (nuevo/editar):** foto, nombre, categoría, precio, precio variable,

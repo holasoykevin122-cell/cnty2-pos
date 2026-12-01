@@ -50,7 +50,11 @@ pantalla, así que el empleado no puede ver el dinero ni llamando a la API.
 3. **Authentication → Sign In / Providers** → desactiva **Allow new users to sign up**
    (así nadie más puede crearse una cuenta).
 
-En la app se entra solo con el usuario (`viviana` / `sara`); la app agrega
+4. Corre también [`supabase/fixed_expenses.sql`](./supabase/fixed_expenses.sql) (gastos fijos mensuales).
+   Para sumar otro administrador (ej. `kevin@cnty2.app`): créalo en Authentication → Users y
+   vuelve a correr ese mismo archivo (asigna el rol por correo).
+
+En la app se entra solo con el usuario (`viviana` / `sara` / `kevin`); la app agrega
 `@cnty2.app` por detrás. Si tu cuenta de administrador es un correo completo,
 escríbelo completo.
 

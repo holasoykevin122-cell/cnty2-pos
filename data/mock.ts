@@ -1,4 +1,4 @@
-import { Expense, Product, Sale, SizeSystem } from './types';
+import { Expense, FixedExpense, Product, Sale, SizeSystem } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -117,13 +117,23 @@ export const initialProducts: Product[] = baseProducts.map((p, i) => {
   return { ...p, sizeSystem, sizes };
 });
 
+/** Gastos fijos de ejemplo (modo demo). */
+export function generateInitialFixed(): FixedExpense[] {
+  return [
+    { id: 'f1', concept: 'Arriendo del local', category: 'Arriendo', amount: 850000 },
+    { id: 'f2', concept: 'Nómina', category: 'Nómina', amount: 600000 },
+    { id: 'f3', concept: 'Servicios (luz, agua, internet)', category: 'Servicios', amount: 180000 },
+  ];
+}
+
 /** Gastos de ejemplo (modo demo). */
 export function generateInitialExpenses(): Expense[] {
   const now = Date.now();
   return [
-    { id: 'e1', date: now - 1 * DAY, concept: 'Arriendo del local', amount: 850000, category: 'Arriendo' },
-    { id: 'e2', date: now - 2 * DAY, concept: 'Sueldo de la vendedora', amount: 600000, category: 'Nómina' },
-    { id: 'e3', date: now - 3 * DAY, concept: 'Luz y agua', amount: 180000, category: 'Servicios' },
+    { id: 'e0', date: now - 20 * DAY, concept: 'Compra de mercancía (proveedor)', amount: 3200000, category: 'Mercancía' },
+    { id: 'e1', date: now - 1 * DAY, concept: 'Arriendo del local', amount: 850000, category: 'Arriendo', fixedId: 'f1' },
+    { id: 'e2', date: now - 2 * DAY, concept: 'Sueldo de la vendedora', amount: 600000, category: 'Nómina', fixedId: 'f2' },
+    { id: 'e3', date: now - 3 * DAY, concept: 'Luz y agua', amount: 180000, category: 'Servicios', fixedId: 'f3' },
     { id: 'e4', date: now - 5 * DAY, concept: 'Bolsas y empaque', amount: 95000, category: 'Empaque' },
     { id: 'e5', date: now - 9 * DAY, concept: 'Publicidad en redes', amount: 120000, category: 'Publicidad' },
     { id: 'e6', date: now - 12 * DAY, concept: 'Domicilios', amount: 64000, category: 'Transporte' },

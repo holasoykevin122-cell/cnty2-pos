@@ -28,18 +28,18 @@ export type Product = {
   createdAt: number;
 };
 
-/**
- * Categorías de gasto. La mercancía NO es una categoría: su costo ya se
- * descuenta en cada venta ("costo de lo vendido"); registrarla aquí
- * la contaría dos veces.
- */
+/** Categoría especial: lo que pagas por mercancía (se separa en el estado de resultados). */
+export const MERCHANDISE = 'Mercancía';
+
+/** Categorías de gasto. La compra de mercancía es un gasto más (categoría "Mercancía"). */
 export const EXPENSE_CATEGORIES = [
+  { key: 'Mercancía', color: '#C28A2C' },
   { key: 'Arriendo', color: '#2E4A7A' },
   { key: 'Servicios', color: '#4A6CA6' },
   { key: 'Nómina', color: '#3E7C5A' },
-  { key: 'Publicidad', color: '#9A7B4F' },
+  { key: 'Publicidad', color: '#8C5FA8' },
   { key: 'Transporte', color: '#C0492E' },
-  { key: 'Empaque', color: '#7A6AA8' },
+  { key: 'Empaque', color: '#2E9AA6' },
   { key: 'Impuestos', color: '#5C626B' },
   { key: 'Otros', color: '#9AA0A8' },
 ] as const;
@@ -55,6 +55,17 @@ export type Expense = {
   concept: string;
   amount: number;
   category: string;
+  /** Si nació de un gasto fijo (arriendo, nómina…), cuál. */
+  fixedId?: string | null;
+};
+
+/** Plantilla de gasto fijo mensual (arriendo, nómina, servicios…). */
+export type FixedExpense = {
+  id: string;
+  concept: string;
+  category: string;
+  /** Monto por defecto; cada mes se puede ajustar al registrarlo. */
+  amount: number;
 };
 
 export type Sale = {

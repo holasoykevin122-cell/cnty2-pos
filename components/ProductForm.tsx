@@ -177,7 +177,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
 
             <View style={styles.rowFields}>
               {isAdmin && (
-                <Field label="Costo (lo que te cuesta)" style={{ flex: 1 }}>
+                <Field label="Costo (opcional)" style={{ flex: 1 }}>
                   <View style={styles.input}>
                     <View style={styles.priceRow}>
                       <Text style={styles.currency}>{config.currencySymbol}</Text>

@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { Expense, Product, Sale, SizeSystem } from '../data/types';
+import { Expense, FixedExpense, Product, Sale, SizeSystem } from '../data/types';
 
 type ProductValues = Omit<Product, 'id' | 'sold' | 'createdAt'>;
 type CartLine = { product: Product; qty: number; unitPrice: number };
@@ -27,6 +27,7 @@ function mapExpense(r: any): Expense {
     concept: r.concept,
     amount: Number(r.amount),
     category: r.category ?? 'Otros',
+    fixedId: r.fixed_id ?? null,
     date: r.created_at ? Date.parse(r.created_at) : Date.now(),
   };
 }
@@ -168,7 +169,7 @@ export async function recordSaleRpc(items: CartLine[]): Promise<void> {
 export async function fetchExpenses(): Promise<Expense[]> {
   const { data, error } = await supabase!
     .from('expenses')
-    .select('id, concept, amount, category, created_at')
+    .select('id, concept, amount, category, fixed_id, created_at')
     .order('created_at', { ascending: false })
     .limit(2000);
   if (error) throw error;
@@ -179,12 +180,13 @@ export async function insertExpense(
   concept: string,
   amount: number,
   category: string,
-  date: number
+  date: number,
+  fixedId: string | null = null
 ): Promise<Expense> {
   const { data, error } = await supabase!
     .from('expenses')
-    .insert({ concept, amount, category, created_at: new Date(date).toISOString() })
-    .select('id, concept, amount, category, created_at')
+    .insert({ concept, amount, category, fixed_id: fixedId, created_at: new Date(date).toISOString() })
+    .select('id, concept, amount, category, fixed_id, created_at')
     .single();
   if (error) throw error;
   return mapExpense(data);
@@ -192,5 +194,45 @@ export async function insertExpense(
 
 export async function deleteExpenseDb(id: string): Promise<void> {
   const { error } = await supabase!.from('expenses').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- GASTOS FIJOS (plantillas mensuales) ----------
+function mapFixed(r: any): FixedExpense {
+  return { id: r.id, concept: r.concept, category: r.category ?? 'Otros', amount: Number(r.amount) };
+}
+
+export async function fetchFixedExpenses(): Promise<FixedExpense[]> {
+  const { data, error } = await supabase!
+    .from('fixed_expenses')
+    .select('id, concept, category, amount')
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map(mapFixed);
+}
+
+export async function insertFixedExpense(v: Omit<FixedExpense, 'id'>): Promise<FixedExpense> {
+  const { data, error } = await supabase!
+    .from('fixed_expenses')
+    .insert({ concept: v.concept, category: v.category, amount: v.amount })
+    .select('id, concept, category, amount')
+    .single();
+  if (error) throw error;
+  return mapFixed(data);
+}
+
+export async function updateFixedExpenseDb(id: string, v: Omit<FixedExpense, 'id'>): Promise<FixedExpense> {
+  const { data, error } = await supabase!
+    .from('fixed_expenses')
+    .update({ concept: v.concept, category: v.category, amount: v.amount })
+    .eq('id', id)
+    .select('id, concept, category, amount')
+    .single();
+  if (error) throw error;
+  return mapFixed(data);
+}
+
+export async function deleteFixedExpenseDb(id: string): Promise<void> {
+  const { error } = await supabase!.from('fixed_expenses').delete().eq('id', id);
   if (error) throw error;
 }
