@@ -13,7 +13,8 @@ import { confirmDialog } from '../lib/dialog';
  */
 export function UserChip() {
   const { username, isAdmin, role, signOut, demoMode, setDemoRole } = useAuth();
-  const name = username || (isAdmin ? 'viviana' : 'sara');
+  const rawName = username || (isAdmin ? 'viviana' : 'sara');
+  const name = rawName.charAt(0).toUpperCase() + rawName.slice(1);
 
   const logout = async () => {
     if (await confirmDialog('Cerrar sesión', '¿Quieres salir de tu cuenta?', 'Salir', true)) {
@@ -34,7 +35,7 @@ export function UserChip() {
         <View>
           <Text style={styles.name} numberOfLines={1}>{name}</Text>
           <Text style={[styles.role, isAdmin ? styles.roleAdmin : styles.roleEmp]}>
-            {isAdmin ? 'Administrador' : 'Empleado'}
+            {isAdmin ? 'Administrador' : 'Vendedora'}
             {demoMode ? ' · demo' : ''}
           </Text>
         </View>

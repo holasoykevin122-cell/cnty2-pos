@@ -30,12 +30,12 @@ varios dispositivos. Sigue estos pasos **una sola vez**.
    ```
 3. Reinicia la app (`npm start`).
 
-## 5. Usuarios y roles (administrador y empleado)
+## 5. Usuarios y roles (administrador y vendedora)
 
 La app tiene **dos tipos de cuenta**. El rol lo define la base de datos, no la
-pantalla, así que el empleado no puede ver el dinero ni llamando a la API.
+pantalla, así que la vendedora no puede ver el dinero ni llamando a la API.
 
-| | Administrador | Empleado |
+| | Administrador | Vendedora |
 |---|---|---|
 | Ventas, ganancias, gastos, finanzas | ✅ | ❌ |
 | Ver / cambiar costos y precios | ✅ | ❌ |
@@ -44,7 +44,7 @@ pantalla, así que el empleado no puede ver el dinero ni llamando a la API.
 | Borrar productos | ✅ | ❌ |
 
 1. **Authentication → Users → Add user → Create new user**
-   - `viviana@cnty2.app` (administradora) y `sara@cnty2.app` (empleada), cada una con su contraseña y **Auto Confirm User** marcado.
+   - `viviana@cnty2.app` (administradora) y `sara@cnty2.app` (vendedora), cada una con su contraseña y **Auto Confirm User** marcado.
 2. **SQL Editor** → abre [`supabase/roles.sql`](./supabase/roles.sql), copia todo y **Run**.
    Al final debe listar un `admin` y un `employee`.
 3. **Authentication → Sign In / Providers** → desactiva **Allow new users to sign up**

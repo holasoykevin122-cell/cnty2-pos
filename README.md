@@ -15,7 +15,7 @@ npm run build:web  # genera la carpeta dist/ (lo que se publica en Vercel)
 ```
 
 Sin credenciales en `.env` la app arranca en **modo demo** con datos de ejemplo
-(y un chip arriba para cambiar entre Viviana —administradora— y Sara —empleada—).
+(y un chip arriba para cambiar entre Viviana —administradora— y Sara —vendedora—).
 Para la nube, sigue [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
 
 ## Roles
@@ -23,7 +23,7 @@ Para la nube, sigue [SUPABASE_SETUP.md](./SUPABASE_SETUP.md).
 - **Administrador:** todo. Resumen (entró / salió / te queda), Finanzas (estado de
   resultados, punto de equilibrio, entradas vs salidas, gastos por categoría y libro
   de movimientos), inventario con costos, ventas y gastos.
-- **Empleado:** solo **Vender** e **Inventario** (subir stock y fotos, crear productos).
+- **Vendedora (Sara):** solo **Vender** e **Inventario** (subir stock y fotos, crear productos).
   No ve ventas históricas, ganancias, gastos ni costos.
 
 ## Qué incluye
