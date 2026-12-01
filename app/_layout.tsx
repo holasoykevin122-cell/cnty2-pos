@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, ActivityIndicator, Platform, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
@@ -75,7 +75,38 @@ function RootNavigator() {
   );
 }
 
+/**
+ * Solo web: hace que el navegador recuerde la sesión y permite instalar la app.
+ * - Pide almacenamiento permanente (el navegador no borra la sesión por falta de espacio).
+ * - Agrega manifest e íconos para "Agregar a pantalla de inicio" (la app instalada
+ *   no pierde la sesión como una pestaña normal).
+ */
+function useWebInstallSetup() {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    try {
+      (navigator as any).storage?.persist?.();
+    } catch {}
+    const add = (tag: string, attrs: Record<string, string>) => {
+      const key = attrs.rel ?? attrs.name;
+      if (document.head.querySelector(`${tag}[${attrs.rel ? 'rel' : 'name'}="${key}"]`)) return;
+      const el = document.createElement(tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      document.head.appendChild(el);
+    };
+    add('link', { rel: 'manifest', href: '/manifest.webmanifest' });
+    add('link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' });
+    add('meta', { name: 'theme-color', content: '#2E4A7A' });
+    add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+    add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+    add('meta', { name: 'apple-mobile-web-app-title', content: 'CNTY2' });
+    add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'default' });
+    document.title = 'CNTY2 POS';
+  }, []);
+}
+
 export default function RootLayout() {
+  useWebInstallSetup();
   const [loaded] = useFonts({
     DancingScript_700Bold,
     Manrope_400Regular,

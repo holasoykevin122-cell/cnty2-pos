@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { Role } from '../data/types';
 
@@ -22,6 +23,18 @@ type AuthValue = {
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
+
+const LAST_USER_KEY = 'cnty2:lastUser';
+const roleKey = (uid: string) => `cnty2:role:${uid}`;
+
+/** Último usuario que inició sesión (para no volver a escribirlo). */
+export async function getLastUser(): Promise<string> {
+  try {
+    return (await AsyncStorage.getItem(LAST_USER_KEY)) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 /** "empleado" → "empleado@cnty2.app"; un correo completo se deja igual. */
 function toEmail(user: string) {
@@ -83,11 +96,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // con sus políticas, así que se trata la cuenta como administrador.
         const missingTable = error.code === '42P01' || error.code === 'PGRST205';
         console.warn('Perfil no disponible:', error.message);
-        setRole(missingTable ? 'admin' : null);
+        // Si falló la conexión, se usa el último rol conocido para no sacar a la
+        // persona de la app por un corte momentáneo de internet.
+        let cached: string | null = null;
+        try {
+          cached = await AsyncStorage.getItem(roleKey(userId));
+        } catch {}
+        if (!active) return;
+        setRole(missingTable ? 'admin' : cached === 'admin' || cached === 'employee' ? cached : null);
         setProfileName(session?.user?.email?.split('@')[0] ?? '');
       } else if (data && (data.role === 'admin' || data.role === 'employee')) {
         setRole(data.role);
         setProfileName(data.username ?? '');
+        AsyncStorage.setItem(roleKey(userId), data.role).catch(() => {});
       } else {
         setRole(null); // cuenta sin rol asignado
         setProfileName(session?.user?.email?.split('@')[0] ?? '');
@@ -102,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(async (user: string, password: string) => {
     if (!supabase) return { error: 'Supabase no está configurado.' };
     const { error } = await supabase.auth.signInWithPassword({ email: toEmail(user), password });
+    if (!error) AsyncStorage.setItem(LAST_USER_KEY, user.trim().toLowerCase()).catch(() => {});
     return { error: friendlyError(error?.message) };
   }, []);
 

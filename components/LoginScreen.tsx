@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -19,7 +19,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { useAuth } from '../store/AuthContext';
+import { getLastUser, useAuth } from '../store/AuthContext';
 import { colors, fonts, radius, shadow, spacing, type } from '../theme';
 import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
@@ -34,6 +34,11 @@ export function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState<'user' | 'pass' | null>(null);
   const passRef = useRef<TextInput>(null);
+
+  // Recuerda el último usuario: solo hay que escribir la contraseña
+  useEffect(() => {
+    getLastUser().then((u) => u && setUser((cur) => cur || u));
+  }, []);
 
   // Sacudida del formulario cuando hay error
   const shakeX = useSharedValue(0);
@@ -146,7 +151,7 @@ export function LoginScreen() {
             </PressableScale>
           </Animated.View>
 
-          <Text style={styles.foot}>Acceso solo para el personal de la tienda</Text>
+          <Text style={styles.foot}>Acceso solo para el personal de la tienda{'\n'}Tu sesión se mantiene en este dispositivo</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
