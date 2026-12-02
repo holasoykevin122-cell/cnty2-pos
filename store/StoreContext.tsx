@@ -115,7 +115,8 @@ type StoreContextValue = {
   addProduct: (p: Omit<Product, 'id' | 'sold' | 'createdAt'>) => void;
   updateProduct: (id: string, patch: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
-  recordSale: (items: CartItem[]) => void;
+  /** Registra una venta. Con `date` se anota una venta pasada (ej. la de ayer). */
+  recordSale: (items: CartItem[], date?: number) => void;
   /** Suma (o resta, si es negativo) piezas al stock de un producto. */
   addStock: (id: string, delta: number) => void;
   addExpense: (concept: string, amount: number, category: string, date?: number, fixedId?: string | null) => void;
@@ -305,13 +306,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const recordSale = useCallback(
-    async (items: CartItem[]) => {
+    async (items: CartItem[], date?: number) => {
       if (items.length === 0) return;
+      const past = !!date && startOfDay(date) < startOfDay(Date.now());
+      const okMsg = past ? `Venta de ${dayLabel(startOfDay(date!), startOfDay(Date.now())).toLowerCase()} registrada` : '¡Venta registrada!';
       if (useSb) {
         try {
-          await recordSaleRpc(items);
+          await recordSaleRpc(items, date);
           await loadAll();
-          toast('¡Venta registrada!');
+          toast(okMsg);
         } catch (e) {
           console.warn(e);
           toast('No se pudo registrar la venta', 'error');
@@ -321,7 +324,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const total = items.reduce((s, it) => s + it.qty * it.unitPrice, 0);
       const sale: Sale = {
         id: 's' + Date.now(),
-        date: Date.now(),
+        date: date ?? Date.now(),
         sellerId: role ?? undefined,
         sellerName: role === 'employee' ? 'sara' : 'viviana',
         items: items.map((it) => ({
@@ -345,7 +348,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           };
         })
       );
-      toast('¡Venta registrada!');
+      toast(okMsg);
     },
     [useSb, loadAll, role, toast]
   );

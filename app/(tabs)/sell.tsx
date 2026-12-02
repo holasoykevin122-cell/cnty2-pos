@@ -23,6 +23,14 @@ import { PressableScale } from '../../components/PressableScale';
 import { UserChip } from '../../components/UserChip';
 import { useAuth } from '../../store/AuthContext';
 
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function fmtDay(ts: number) {
+  const d = new Date(ts);
+  const dia = DIAS[d.getDay()];
+  return `${dia.charAt(0).toUpperCase()}${dia.slice(1)} ${d.getDate()} ${MESES[d.getMonth()]}`;
+}
+
 export default function Sell() {
   const insets = useSafeAreaInsets();
   const { products, recordSale } = useStore();
@@ -31,6 +39,11 @@ export default function Sell() {
   const [cat, setCat] = useState('Todos');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [expanded, setExpanded] = useState(true);
+  // Días hacia atrás de la venta que se está registrando (0 = hoy). Sirve para anotar
+  // ventas que se hicieron en días anteriores y no se registraron en su momento.
+  const [back, setBack] = useState(0);
+  const saleDate = back > 0 ? Date.now() - back * 24 * 60 * 60 * 1000 : undefined;
+  const dateLabel = back === 0 ? 'Hoy' : back === 1 ? 'Ayer' : fmtDay(saleDate!);
 
   const categories = useMemo(
     () => ['Todos', ...Array.from(new Set(products.filter((p) => p.stock > 0).map((p) => p.category)))],
@@ -86,7 +99,7 @@ export default function Sell() {
 
   const checkout = () => {
     if (cart.length === 0) return;
-    recordSale(cart);
+    recordSale(cart, saleDate);
     setCart([]);
   };
 
@@ -111,6 +124,32 @@ export default function Sell() {
             style={styles.search}
           />
         </Animated.View>
+
+        {/* Fecha de la venta (para ventas pasadas) */}
+        <View style={[styles.dateRow, back > 0 && styles.dateRowPast]}>
+          <Icon name="calendar" size={16} color={back > 0 ? colors.clay : colors.textMuted} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.dateLbl, back > 0 && { color: colors.clay }]}>
+              {back > 0 ? 'Registrando venta pasada' : 'Fecha de la venta'}
+            </Text>
+          </View>
+          <PressableScale style={styles.dateBtn} onPress={() => setBack((b) => Math.min(60, b + 1))} to={0.88}>
+            <Icon name="arrowLeft" size={15} color={colors.text} />
+          </PressableScale>
+          <Text style={[styles.dateVal, back > 0 && { color: colors.clay }]}>{dateLabel}</Text>
+          <PressableScale
+            style={[styles.dateBtn, back === 0 && { opacity: 0.3 }]}
+            onPress={() => setBack((b) => Math.max(0, b - 1))}
+            to={0.88}
+          >
+            <Icon name="chevronRight" size={15} color={colors.text} />
+          </PressableScale>
+          {back > 0 && (
+            <PressableScale style={styles.todayBtn} onPress={() => setBack(0)} to={0.92}>
+              <Text style={styles.todayTxt}>Hoy</Text>
+            </PressableScale>
+          )}
+        </View>
 
         {categories.length > 2 && (
           <FlatList
@@ -265,7 +304,7 @@ export default function Sell() {
           </View>}
 
           <PressableScale style={styles.checkout} onPress={checkout} to={0.97}>
-            <Text style={styles.checkoutLabel}>Cobrar</Text>
+            <Text style={styles.checkoutLabel}>{back > 0 ? `Registrar venta de ${dateLabel.toLowerCase()}` : 'Cobrar'}</Text>
             <Text style={styles.checkoutTotal}>{formatMoney(total)}</Text>
           </PressableScale>
         </Animated.View>
@@ -276,6 +315,31 @@ export default function Sell() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: spacing.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+  },
+  dateRowPast: { backgroundColor: colors.claySoft, borderColor: colors.clay },
+  dateLbl: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.textMuted },
+  dateBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateVal: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.text, minWidth: 66, textAlign: 'center' },
+  todayBtn: { backgroundColor: colors.clay, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  todayTxt: { fontFamily: fonts.bold, fontSize: 11.5, color: '#fff' },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   chip: {
     paddingHorizontal: spacing.lg,

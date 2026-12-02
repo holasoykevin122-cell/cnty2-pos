@@ -153,9 +153,11 @@ create trigger backfill_unit_cost_trg
   after update of cost on public.products
   for each row execute function public.backfill_unit_cost();
 
--- ---------- VENTA ATÓMICA (ahora security definer) ----------
+-- ---------- VENTA ATÓMICA (security definer) ----------
 -- Toma el costo desde la base de datos (el empleado no necesita conocerlo).
-create or replace function public.record_sale(items jsonb)
+-- sold_at permite registrar ventas pasadas (ej. las de ayer que no se anotaron).
+drop function if exists public.record_sale(jsonb);
+create or replace function public.record_sale(items jsonb, sold_at timestamptz default null)
 returns uuid
 language plpgsql
 security definer
@@ -165,30 +167,38 @@ declare
   v_sale_id uuid;
   v_total   numeric := 0;
   v_cost    numeric;
+  v_at      timestamptz := coalesce(sold_at, now());
   it        jsonb;
 begin
   if public.app_role() is null then
     raise exception 'Sin permiso para registrar ventas';
+  end if;
+  if v_at > now() + interval '10 minutes' then
+    raise exception 'La fecha de la venta no puede ser futura';
+  end if;
+  if v_at < now() - interval '400 days' then
+    raise exception 'La fecha de la venta es demasiado antigua';
   end if;
 
   for it in select * from jsonb_array_elements(items) loop
     v_total := v_total + (it->>'qty')::int * (it->>'unit_price')::numeric;
   end loop;
 
-  insert into public.sales (total) values (v_total) returning id into v_sale_id;
+  insert into public.sales (total, created_at) values (v_total, v_at) returning id into v_sale_id;
 
   for it in select * from jsonb_array_elements(items) loop
     select cost into v_cost from public.products
      where id = (it->>'product_id')::uuid;
 
-    insert into public.sale_items (sale_id, product_id, name, qty, unit_price, unit_cost)
+    insert into public.sale_items (sale_id, product_id, name, qty, unit_price, unit_cost, created_at)
     values (
       v_sale_id,
       (it->>'product_id')::uuid,
       it->>'name',
       (it->>'qty')::int,
       (it->>'unit_price')::numeric,
-      coalesce(v_cost, 0)
+      coalesce(v_cost, 0),
+      v_at
     );
 
     update public.products
@@ -200,7 +210,7 @@ begin
   return v_sale_id;
 end;
 $$;
-grant execute on function public.record_sale(jsonb) to authenticated;
+grant execute on function public.record_sale(jsonb, timestamptz) to authenticated;
 
 -- ---------- COMPROBACIÓN ----------
 -- Debe listar un admin y un employee:

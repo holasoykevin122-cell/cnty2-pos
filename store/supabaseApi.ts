@@ -154,7 +154,7 @@ export async function deleteProductDb(id: string): Promise<void> {
 }
 
 /** Registra una venta de forma atómica (inserta + descuenta stock) vía RPC. */
-export async function recordSaleRpc(items: CartLine[]): Promise<void> {
+export async function recordSaleRpc(items: CartLine[], soldAt?: number): Promise<void> {
   const payload = items.map((it) => ({
     product_id: it.product.id,
     name: it.product.name,
@@ -162,7 +162,10 @@ export async function recordSaleRpc(items: CartLine[]): Promise<void> {
     unit_price: it.unitPrice,
     unit_cost: it.product.cost,
   }));
-  const { error } = await supabase!.rpc('record_sale', { items: payload });
+  // Solo se envía la fecha en ventas pasadas: las de hoy usan la hora del servidor.
+  const args: Record<string, unknown> = { items: payload };
+  if (soldAt) args.sold_at = new Date(soldAt).toISOString();
+  const { error } = await supabase!.rpc('record_sale', args);
   if (error) throw error;
 }
 
