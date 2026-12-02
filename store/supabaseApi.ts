@@ -175,6 +175,22 @@ export async function deleteSaleRpc(saleId: string): Promise<void> {
   if (error) throw error;
 }
 
+export type SaleLine = { productId: string; name: string; qty: number; unitPrice: number };
+
+/** Edita una venta: reemplaza sus renglones y/o su fecha (ajusta el inventario). */
+export async function updateSaleRpc(saleId: string, lines: SaleLine[], soldAt?: number): Promise<void> {
+  const payload = lines.map((l) => ({
+    product_id: l.productId,
+    name: l.name,
+    qty: l.qty,
+    unit_price: l.unitPrice,
+  }));
+  const args: Record<string, unknown> = { p_sale_id: saleId, items: payload };
+  if (soldAt) args.sold_at = new Date(soldAt).toISOString();
+  const { error } = await supabase!.rpc('update_sale', args);
+  if (error) throw error;
+}
+
 // ---------- GASTOS ----------
 export async function fetchExpenses(): Promise<Expense[]> {
   const { data, error } = await supabase!

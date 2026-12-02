@@ -19,10 +19,12 @@ const ADMIN_TABS: TabMeta[] = [
   { name: 'index', label: 'Resumen', icon: 'chart', adminOnly: true },
   { name: 'inventory', label: 'Inventario', icon: 'box' },
   { name: 'sell', label: 'Vender', icon: 'cart' },
+  { name: 'ventas', label: 'Ventas', icon: 'bag' },
   { name: 'finanzas', label: 'Finanzas', icon: 'wallet', adminOnly: true },
 ];
 const EMPLOYEE_TABS: TabMeta[] = [
   { name: 'sell', label: 'Vender', icon: 'cart' },
+  { name: 'ventas', label: 'Ventas', icon: 'bag' },
   { name: 'inventory', label: 'Inventario', icon: 'box' },
 ];
 

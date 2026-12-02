@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   StyleSheet,
@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   FadeIn,
@@ -42,6 +43,10 @@ export default function Sell() {
   // Días hacia atrás de la venta que se está registrando (0 = hoy). Sirve para anotar
   // ventas que se hicieron en días anteriores y no se registraron en su momento.
   const [back, setBack] = useState(0);
+  const params = useLocalSearchParams<{ back?: string }>();
+  useEffect(() => {
+    if (params.back !== undefined) setBack(Math.max(0, Math.min(isAdmin ? 60 : 7, parseInt(params.back, 10) || 0)));
+  }, [params.back]);
   const saleDate = back > 0 ? Date.now() - back * 24 * 60 * 60 * 1000 : undefined;
   const dateLabel = back === 0 ? 'Hoy' : back === 1 ? 'Ayer' : fmtDay(saleDate!);
 
@@ -133,7 +138,7 @@ export default function Sell() {
               {back > 0 ? 'Registrando venta pasada' : 'Fecha de la venta'}
             </Text>
           </View>
-          <PressableScale style={styles.dateBtn} onPress={() => setBack((b) => Math.min(60, b + 1))} to={0.88}>
+          <PressableScale style={styles.dateBtn} onPress={() => setBack((b) => Math.min(isAdmin ? 60 : 7, b + 1))} to={0.88}>
             <Icon name="arrowLeft" size={15} color={colors.text} />
           </PressableScale>
           <Text style={[styles.dateVal, back > 0 && { color: colors.clay }]}>{dateLabel}</Text>
