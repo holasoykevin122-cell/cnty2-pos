@@ -49,7 +49,7 @@ export default function FinanzasGate() {
 
 function Finanzas() {
   const insets = useSafeAreaInsets();
-  const { getFinance, getLedger, deleteExpense, expenses, fixedExpenses, payFixedExpense } = useStore();
+  const { getFinance, getLedger, deleteExpense, deleteSale, expenses, fixedExpenses, payFixedExpense } = useStore();
   const [period, setPeriod] = useState<Period>('month');
   const [range, setRange] = useState<DateRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -88,6 +88,19 @@ function Finanzas() {
   const segNet = Math.max(0, fin.net) / base;
 
   const coverPct = fin.breakEvenRevenue ? fin.revenue / fin.breakEvenRevenue : null;
+
+  const confirmDeleteSale = async (e: LedgerEntry) => {
+    const ok = await confirmDialog(
+      'Eliminar venta',
+      `¿Eliminar la venta de ${formatMoney(e.amount)} (${e.title})? Las piezas vuelven al inventario. No se puede deshacer.`,
+      'Eliminar',
+      true
+    );
+    if (ok) {
+      setOpenId(null);
+      deleteSale(e.id);
+    }
+  };
 
   const confirmDelete = async (e: LedgerEntry) => {
     if (await confirmDialog('Eliminar gasto', `¿Eliminar "${e.title}" por ${formatMoney(-e.amount)}?`, 'Eliminar', true)) {
@@ -415,6 +428,10 @@ function Finanzas() {
                           <Text style={styles.itemVal}>{formatMoney(it.qty * it.unitPrice)}</Text>
                         </View>
                       ))}
+                      <PressableScale style={styles.delSale} onPress={() => confirmDeleteSale(e)} to={0.96}>
+                        <Icon name="trash" size={14} color={colors.danger} />
+                        <Text style={styles.delSaleTxt}>Eliminar venta</Text>
+                      </PressableScale>
                     </Animated.View>
                   )}
                 </Animated.View>
@@ -761,6 +778,17 @@ const styles = StyleSheet.create({
   rowProfit: { fontFamily: fonts.medium, fontSize: 11, color: colors.textSubtle, marginTop: 1, ...tnum },
   del: { padding: 4, marginLeft: 2 },
   items: { backgroundColor: colors.surfaceAlt, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: 4 },
+  delSale: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radius.md,
+    paddingVertical: 9,
+    marginTop: spacing.sm,
+  },
+  delSaleTxt: { fontFamily: fonts.bold, fontSize: 13, color: colors.danger },
   itemLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   itemName: { flex: 1, fontFamily: fonts.medium, fontSize: 12.5, color: colors.textMuted },
   itemVal: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.text, ...tnum },

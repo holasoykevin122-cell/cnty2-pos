@@ -212,6 +212,38 @@ end;
 $$;
 grant execute on function public.record_sale(jsonb, timestamptz) to authenticated;
 
+-- ---------- ELIMINAR VENTA (solo admin) ----------
+-- Borra la venta y devuelve las piezas al inventario.
+create or replace function public.delete_sale(p_sale_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  it record;
+begin
+  if public.app_role() is distinct from 'admin' then
+    raise exception 'Solo el administrador puede eliminar ventas';
+  end if;
+  if not exists (select 1 from public.sales where id = p_sale_id) then
+    raise exception 'La venta no existe';
+  end if;
+
+  for it in select product_id, qty from public.sale_items where sale_id = p_sale_id loop
+    if it.product_id is not null then
+      update public.products
+         set stock = stock + it.qty,
+             sold  = greatest(0, sold - it.qty)
+       where id = it.product_id;
+    end if;
+  end loop;
+
+  delete from public.sales where id = p_sale_id;  -- sale_items se borra en cascada
+end;
+$$;
+grant execute on function public.delete_sale(uuid) to authenticated;
+
 -- ---------- COMPROBACIÓN ----------
 -- Debe listar un admin y un employee:
 select username, role from public.profiles order by role;

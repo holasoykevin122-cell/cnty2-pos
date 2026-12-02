@@ -12,6 +12,7 @@ import {
   updateProductDb,
   deleteProductDb,
   recordSaleRpc,
+  deleteSaleRpc,
   insertExpense,
   deleteExpenseDb,
   fetchFixedExpenses,
@@ -117,6 +118,8 @@ type StoreContextValue = {
   deleteProduct: (id: string) => void;
   /** Registra una venta. Con `date` se anota una venta pasada (ej. la de ayer). */
   recordSale: (items: CartItem[], date?: number) => void;
+  /** Elimina una venta y devuelve sus piezas al inventario. */
+  deleteSale: (id: string) => void;
   /** Suma (o resta, si es negativo) piezas al stock de un producto. */
   addStock: (id: string, delta: number) => void;
   addExpense: (concept: string, amount: number, category: string, date?: number, fixedId?: string | null) => void;
@@ -351,6 +354,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toast(okMsg);
     },
     [useSb, loadAll, role, toast]
+  );
+
+  const deleteSale = useCallback(
+    async (id: string) => {
+      if (useSb) {
+        try {
+          await deleteSaleRpc(id);
+          await loadAll();
+          toast('Venta eliminada');
+        } catch (e) {
+          console.warn(e);
+          toast('No se pudo eliminar la venta', 'error');
+        }
+        return;
+      }
+      const sale = sales.find((s) => s.id === id);
+      if (!sale) return;
+      setSales((prev) => prev.filter((s) => s.id !== id));
+      setProducts((prev) =>
+        prev.map((p) => {
+          const back = sale.items.filter((it) => it.productId === p.id).reduce((a, it) => a + it.qty, 0);
+          return back ? { ...p, stock: p.stock + back, sold: Math.max(0, p.sold - back) } : p;
+        })
+      );
+      toast('Venta eliminada');
+    },
+    [useSb, loadAll, sales, toast]
   );
 
   const addExpense = useCallback(
@@ -823,8 +853,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger }),
-    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger]
+    () => ({ products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, deleteSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger }),
+    [products, sales, expenses, addProduct, updateProduct, deleteProduct, recordSale, deleteSale, addStock, addExpense, deleteExpense, fixedExpenses, addFixedExpense, updateFixedExpense, deleteFixedExpense, payFixedExpense, getMetrics, getProductStats, getDailyBreakdown, getMetricsRange, getBreakdownRange, getFinance, getLedger]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

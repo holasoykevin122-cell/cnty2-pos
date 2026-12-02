@@ -169,6 +169,12 @@ export async function recordSaleRpc(items: CartLine[], soldAt?: number): Promise
   if (error) throw error;
 }
 
+/** Elimina una venta y devuelve sus piezas al inventario (solo administrador). */
+export async function deleteSaleRpc(saleId: string): Promise<void> {
+  const { error } = await supabase!.rpc('delete_sale', { p_sale_id: saleId });
+  if (error) throw error;
+}
+
 // ---------- GASTOS ----------
 export async function fetchExpenses(): Promise<Expense[]> {
   const { data, error } = await supabase!
