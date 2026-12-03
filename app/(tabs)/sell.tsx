@@ -45,7 +45,7 @@ export default function Sell() {
   const [back, setBack] = useState(0);
   const params = useLocalSearchParams<{ back?: string }>();
   useEffect(() => {
-    if (params.back !== undefined) setBack(Math.max(0, Math.min(isAdmin ? 60 : 7, parseInt(params.back, 10) || 0)));
+    if (params.back !== undefined) setBack(Math.max(0, Math.min(isAdmin ? 60 : 6, parseInt(params.back, 10) || 0)));
   }, [params.back]);
   const saleDate = back > 0 ? Date.now() - back * 24 * 60 * 60 * 1000 : undefined;
   const dateLabel = back === 0 ? 'Hoy' : back === 1 ? 'Ayer' : fmtDay(saleDate!);
@@ -138,7 +138,7 @@ export default function Sell() {
               {back > 0 ? 'Registrando venta pasada' : 'Fecha de la venta'}
             </Text>
           </View>
-          <PressableScale style={styles.dateBtn} onPress={() => setBack((b) => Math.min(isAdmin ? 60 : 7, b + 1))} to={0.88}>
+          <PressableScale style={styles.dateBtn} onPress={() => setBack((b) => Math.min(isAdmin ? 60 : 6, b + 1))} to={0.88}>
             <Icon name="arrowLeft" size={15} color={colors.text} />
           </PressableScale>
           <Text style={[styles.dateVal, back > 0 && { color: colors.clay }]}>{dateLabel}</Text>

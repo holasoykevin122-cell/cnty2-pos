@@ -56,7 +56,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [profileName, setProfileName] = useState('');
   const [roleLoading, setRoleLoading] = useState(false);
-  const [demoRole, setDemoRole] = useState<Role>('admin');
+  // Solo modo demo: el rol elegido se recuerda mientras dure la pestaña (sirve para probar).
+  const [demoRole, setDemoRoleState] = useState<Role>(() => {
+    try {
+      const v = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('cnty2:demoRole') : null;
+      return v === 'employee' ? 'employee' : 'admin';
+    } catch {
+      return 'admin';
+    }
+  });
+  const setDemoRole = useCallback((r: Role) => {
+    setDemoRoleState(r);
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('cnty2:demoRole', r);
+    } catch {}
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -156,7 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signOut,
     };
-  }, [session, sessionLoading, roleLoading, role, profileName, demoRole, signIn, signOut]);
+  }, [session, sessionLoading, roleLoading, role, profileName, demoRole, setDemoRole, signIn, signOut]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
