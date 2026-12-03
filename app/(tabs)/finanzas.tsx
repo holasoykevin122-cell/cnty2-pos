@@ -171,7 +171,7 @@ function Finanzas() {
 
         {/* Estado de resultados */}
         <Animated.View entering={FadeInDown.duration(500).delay(120)} style={[styles.card, { marginTop: spacing.lg }]}>
-          <Text style={styles.overline}>UTILIDAD NETA · {periodLabel.toUpperCase()}</Text>
+          <Text style={styles.overline}>TE QUEDA · {periodLabel.toUpperCase()}</Text>
           <AnimatedNumber
             value={fin.net}
             format={(n) => (n < 0 ? '−' : '') + formatMoney(Math.abs(n))}
@@ -193,18 +193,18 @@ function Finanzas() {
 
           <View style={styles.hr} />
 
-          <PnlRow label="Ventas" hint="lo que entró" value={fin.revenue} sign="+" color={colors.text} />
-          <PnlRow label="Mercancía" hint="lo que pagaste por mercancía" value={fin.cogs} sign="−" color={colors.danger} />
+          <PnlRow label="Entró" hint="lo que vendiste" value={fin.revenue} sign="+" color={colors.success} />
+          <PnlRow label="Salió en mercancía" hint="lo que pagaste por prendas" value={fin.cogs} sign="−" color={colors.danger} />
+          <PnlRow label="Salió en otros gastos" hint="arriendo, nómina, servicios…" value={fin.expenses} sign="−" color={colors.danger} />
           <PnlRow
-            label="Utilidad bruta"
-            hint={fin.hasMerch ? `${Math.round(fin.grossMarginPct * 100)}% según tus compras de mercancía` : 'aún sin compras de mercancía'}
-            value={fin.grossProfit}
-            sign={fin.grossProfit >= 0 ? '' : '−'}
-            color={colors.primary}
+            label="Te queda"
+            hint={winning ? 'tu ganancia del periodo' : 'estás gastando más de lo que vendes'}
+            value={Math.abs(fin.net)}
+            sign={winning ? '' : '−'}
+            color={winning ? colors.success : colors.danger}
             strong
+            last
           />
-          <PnlRow label="Otros gastos" hint="arriendo, nómina, servicios…" value={fin.expenses} sign="−" color={colors.danger} />
-          <PnlRow label="Utilidad neta" hint="lo que realmente queda" value={Math.abs(fin.net)} sign={winning ? '' : '−'} color={winning ? colors.success : colors.danger} strong last />
 
           <View style={styles.hr} />
           <Text style={styles.miniTitle}>¿A dónde se va cada peso que vendes?</Text>

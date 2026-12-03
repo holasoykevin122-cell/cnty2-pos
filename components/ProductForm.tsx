@@ -40,7 +40,7 @@ type Props = {
 export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }: Props) {
   const insets = useSafeAreaInsets();
   const { isAdmin } = useAuth();
-  // El empleado no ve ni cambia costos; tampoco el precio de un producto ya creado.
+  // La vendedora puede poner el costo; el precio de un producto ya creado solo lo cambia el admin.
   const lockPrice = !isAdmin && !!initial;
   const [name, setName] = useState(initial?.name ?? '');
   const [category, setCategory] = useState(initial?.category ?? '');
@@ -76,8 +76,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
 
   const submit = () => {
     if (!name.trim()) return notify('Falta el nombre', 'Escribe el nombre del producto.');
-    // El empleado no maneja costos: se conserva el que ya tenía (o 0 si es nuevo).
-    const costNum = isAdmin ? parseFloat(cost) || 0 : initial?.cost ?? 0;
+    const costNum = parseFloat(cost) || 0;
     const priceNum = parseFloat(price) || 0;
     const stockNum = parseInt(stock, 10) || 0;
     if (!isAdmin && !initial && priceNum <= 0) {
@@ -180,23 +179,21 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
             </Field>
 
             <View style={styles.rowFields}>
-              {isAdmin && (
-                <Field label="Costo de la prenda (lo que te costó)" style={{ flex: 1 }}>
-                  <View style={styles.input}>
-                    <View style={styles.priceRow}>
-                      <Text style={styles.currency}>{config.currencySymbol}</Text>
-                      <TextInput
-                        value={cost}
-                        onChangeText={setCost}
-                        placeholder="0"
-                        placeholderTextColor={colors.textSubtle}
-                        keyboardType="numeric"
-                        style={styles.priceInput}
-                      />
-                    </View>
+              <Field label="Costo de la prenda (lo que te costó)" style={{ flex: 1 }}>
+                <View style={styles.input}>
+                  <View style={styles.priceRow}>
+                    <Text style={styles.currency}>{config.currencySymbol}</Text>
+                    <TextInput
+                      value={cost}
+                      onChangeText={setCost}
+                      placeholder="0"
+                      placeholderTextColor={colors.textSubtle}
+                      keyboardType="numeric"
+                      style={styles.priceInput}
+                    />
                   </View>
-                </Field>
-              )}
+                </View>
+              </Field>
               <Field label={lockPrice ? 'Precio de venta (solo el admin lo cambia)' : 'Precio de venta'} style={{ flex: 1 }}>
                 <View style={[styles.input, lockPrice && styles.inputLocked]}>
                   <View style={styles.priceRow}>
@@ -216,7 +213,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
               </Field>
             </View>
 
-            {isAdmin && <MarginHint cost={parseFloat(cost) || 0} price={parseFloat(price) || 0} />}
+            <MarginHint cost={parseFloat(cost) || 0} price={parseFloat(price) || 0} />
 
             <Field label="Existencias">
               <TextInput

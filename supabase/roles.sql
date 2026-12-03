@@ -19,7 +19,7 @@
 --   · ADMIN    → todo: ventas, ganancias, gastos, costos, borrar.
 --   · EMPLEADO → ver productos, subir stock y fotos, crear productos,
 --                registrar, ver y corregir ventas de los últimos 7 días. NO ve ganancias,
---                ni gastos, ni puede borrar productos ni cambiar costos/precios.
+--                ni gastos, ni puede borrar productos ni cambiar precios. SÍ puede poner costos.
 -- ============================================================
 
 -- ---------- PERFILES (quién es admin / empleado) ----------
@@ -101,7 +101,7 @@ create policy "admin gastos" on public.expenses
   using (public.app_role() = 'admin')
   with check (public.app_role() = 'admin');
 
--- ---------- PROTECCIÓN: el empleado no toca costo ni precio ----------
+-- ---------- PROTECCIÓN: la vendedora no cambia el precio de productos ya creados ----------
 create or replace function public.products_guard()
 returns trigger
 language plpgsql
@@ -111,10 +111,8 @@ as $$
 begin
   -- solo aplica a usuarios de la app (no al SQL Editor / service role)
   if auth.uid() is not null and coalesce(public.app_role(), '') <> 'admin' then
-    if tg_op = 'INSERT' then
-      new.cost := 0;                       -- el admin lo completa después
-    else
-      new.cost           := old.cost;
+    -- La vendedora puede poner y cambiar el COSTO, pero no el precio de un producto ya creado.
+    if tg_op = 'UPDATE' then
       new.price          := old.price;
       new.price_variable := old.price_variable;
     end if;

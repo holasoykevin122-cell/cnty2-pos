@@ -120,7 +120,7 @@ export default function Inventory() {
           >
             <ProductRow
               product={item}
-              showCostAlert={isAdmin}
+              showCostAlert
               onPress={() => router.push(`/product/${item.id}`)}
               onStock={() => setStockFor(item)}
             />
