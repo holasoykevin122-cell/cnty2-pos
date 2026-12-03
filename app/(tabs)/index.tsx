@@ -73,6 +73,7 @@ function Dashboard() {
     ? range.label
     : PERIODS.find((p) => p.key === period)!.label.toLowerCase();
   const lowStock = products.filter((p) => p.stock > 0 && p.stock <= 5).length;
+  const noCost = products.filter((p) => p.cost <= 0).length;
   const outflow = fin.cogs + fin.expenses;
   const netDelta = fin.prevNet !== 0 ? (fin.net - fin.prevNet) / Math.abs(fin.prevNet) : null;
 
@@ -222,6 +223,19 @@ function Dashboard() {
           </View>
         </View>
       </Animated.View>
+
+      {/* Productos sin costo: sin él no se puede calcular el margen real */}
+      {noCost > 0 && (
+        <Animated.View entering={FadeInDown.duration(440).delay(180)} style={styles.block}>
+          <Pressable style={styles.alert} onPress={() => router.push('/inventory')}>
+            <Icon name="alert" size={15} color={colors.danger} />
+            <Text style={styles.alertTxt}>
+              {noCost} {noCost === 1 ? 'producto sin costo' : 'productos sin costo'}: ponles el costo para ver tu margen real
+            </Text>
+            <Icon name="chevronRight" size={16} color={colors.textSubtle} />
+          </Pressable>
+        </Animated.View>
+      )}
 
       {/* Stock bajo */}
       {lowStock > 0 && (

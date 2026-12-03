@@ -90,6 +90,15 @@ export type Finance = {
   units: number;
   byCategory: { category: string; amount: number; pct: number }[];
   flow: FlowPoint[];
+  /** true si en el periodo se registraron compras de mercancía. */
+  hasMerch: boolean;
+  /**
+   * Margen real de las prendas vendidas = (precio − costo) / precio, usando el costo
+   * de cada producto. null si ninguna de las prendas vendidas tiene costo.
+   */
+  costMarginPct: number | null;
+  /** Qué parte de las ventas (0–1) tiene costo conocido y entra en ese margen. */
+  costCoverage: number;
   /** Ventas necesarias para cubrir los gastos (null si no hay margen). */
   breakEvenRevenue: number | null;
   /** Resultado neto del periodo anterior de igual duración. */
@@ -847,11 +856,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      // Margen según el costo de cada prenda vendida (solo prendas con costo definido)
+      let revWithCost = 0;
+      let costOfThose = 0;
+      cur.ss.forEach((s) =>
+        s.items.forEach((it) => {
+          if (it.unitCost > 0) {
+            revWithCost += it.qty * it.unitPrice;
+            costOfThose += it.qty * it.unitCost;
+          }
+        })
+      );
+      const costMarginPct = revWithCost > 0 ? (revWithCost - costOfThose) / revWithCost : null;
+      const costCoverage = cur.revenue > 0 ? Math.min(1, revWithCost / cur.revenue) : 0;
+      const hasMerch = cur.cogs > 0;
+      // Margen para el punto de equilibrio: el real por prenda; si no hay, el de las compras
+      const marginForBE = costMarginPct !== null ? costMarginPct : hasMerch ? grossMarginPct : null;
+
       return {
         revenue: cur.revenue,
         cogs: cur.cogs,
         grossProfit,
         grossMarginPct,
+        hasMerch,
+        costMarginPct,
+        costCoverage,
         expenses: cur.exp,
         net,
         netMarginPct: cur.revenue > 0 ? net / cur.revenue : 0,
@@ -859,7 +888,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         units: cur.ss.reduce((a, s) => a + s.items.reduce((b, it) => b + it.qty, 0), 0),
         byCategory,
         flow,
-        breakEvenRevenue: grossMarginPct > 0 ? cur.exp / grossMarginPct : null,
+        breakEvenRevenue: marginForBE !== null && marginForBE > 0 ? cur.exp / marginForBE : null,
         prevNet: prev.net,
       };
     },

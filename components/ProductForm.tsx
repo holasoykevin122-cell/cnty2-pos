@@ -181,7 +181,7 @@ export function ProductForm({ title, submitLabel, initial, onSubmit, onDelete }:
 
             <View style={styles.rowFields}>
               {isAdmin && (
-                <Field label="Costo (opcional)" style={{ flex: 1 }}>
+                <Field label="Costo de la prenda (lo que te costó)" style={{ flex: 1 }}>
                   <View style={styles.input}>
                     <View style={styles.priceRow}>
                       <Text style={styles.currency}>{config.currencySymbol}</Text>
@@ -318,6 +318,23 @@ function SysButton({
 
 function MarginHint({ cost, price }: { cost: number; price: number }) {
   if (!cost && !price) return <View style={{ marginBottom: spacing.lg }} />;
+  // Sin costo no hay margen real (antes mostraba 100%): se pide el costo.
+  if (cost <= 0) {
+    return (
+      <View style={styles.marginHint}>
+        <View style={[styles.marginDot, { backgroundColor: colors.clay }]} />
+        <Text style={styles.marginTxt}>Escribe el costo de la prenda para ver tu ganancia y margen.</Text>
+      </View>
+    );
+  }
+  if (price <= 0) {
+    return (
+      <View style={styles.marginHint}>
+        <View style={[styles.marginDot, { backgroundColor: colors.clay }]} />
+        <Text style={styles.marginTxt}>Escribe el precio de venta para ver tu margen.</Text>
+      </View>
+    );
+  }
   const profit = price - cost;
   const margin = price > 0 ? Math.round((profit / price) * 100) : 0;
   const good = profit >= 0;

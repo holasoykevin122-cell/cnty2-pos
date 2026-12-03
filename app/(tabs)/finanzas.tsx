@@ -49,7 +49,7 @@ export default function FinanzasGate() {
 
 function Finanzas() {
   const insets = useSafeAreaInsets();
-  const { getFinance, getLedger, deleteExpense, deleteSale, expenses, fixedExpenses, payFixedExpense } = useStore();
+  const { getFinance, getLedger, deleteExpense, deleteSale, deleteFixedExpense, expenses, fixedExpenses, payFixedExpense } = useStore();
   const [period, setPeriod] = useState<Period>('month');
   const [range, setRange] = useState<DateRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -78,6 +78,8 @@ function Finanzas() {
         .sort((a, b) => b.date - a.date),
     [expenses, win]
   );
+
+  const marginUsed = fin.costMarginPct ?? (fin.hasMerch ? fin.grossMarginPct : null);
 
   const winning = fin.net >= 0;
   const outflow = fin.cogs + fin.expenses;
@@ -195,7 +197,7 @@ function Finanzas() {
           <PnlRow label="Mercancía" hint="lo que pagaste por mercancía" value={fin.cogs} sign="−" color={colors.danger} />
           <PnlRow
             label="Utilidad bruta"
-            hint={`margen ${Math.round(fin.grossMarginPct * 100)}%`}
+            hint={fin.hasMerch ? `${Math.round(fin.grossMarginPct * 100)}% según tus compras de mercancía` : 'aún sin compras de mercancía'}
             value={fin.grossProfit}
             sign={fin.grossProfit >= 0 ? '' : '−'}
             color={colors.primary}
@@ -233,6 +235,28 @@ function Finanzas() {
             fixed={fixedExpenses}
             expenses={expenses}
             onPay={(f, amount, date) => payFixedExpense(f, amount, date)}
+            onUndo={async (id, concept, amount) => {
+              if (
+                await confirmDialog(
+                  'Deshacer pago',
+                  `Se quita "${concept}" (${formatMoney(amount)}) de los gastos de este mes y del balance. El gasto fijo se conserva.`,
+                  'Deshacer',
+                  true
+                )
+              )
+                deleteExpense(id);
+            }}
+            onRemove={async (f) => {
+              if (
+                await confirmDialog(
+                  'Eliminar gasto fijo',
+                  `¿Eliminar "${f.concept}" de tus gastos fijos? Los pagos que ya registraste se conservan en el balance (puedes borrarlos con «Deshacer»).`,
+                  'Eliminar',
+                  true
+                )
+              )
+                deleteFixedExpense(f.id);
+            }}
           />
         </Animated.View>
 
@@ -270,6 +294,49 @@ function Finanzas() {
           </PressableScale>
         </Animated.View>
 
+        {/* Margen real de las prendas (precio − costo de cada prenda vendida) */}
+        <Animated.View entering={FadeInDown.duration(480).delay(240)} style={[styles.card, { marginTop: spacing.lg }]}>
+          <View style={styles.cardHead}>
+            <Text style={styles.sectionTitle}>Margen de tus prendas</Text>
+            <Text style={styles.sectionHint}>{periodLabel}</Text>
+          </View>
+          {fin.costMarginPct === null ? (
+            <>
+              <Text style={styles.muted}>
+                {fin.orders === 0
+                  ? 'Aún no hay ventas en este periodo.'
+                  : 'Ninguna de las prendas vendidas tiene costo, así que no se puede calcular el margen real.'}
+              </Text>
+              <PressableScale style={styles.addMerch} onPress={() => router.push('/inventory')} to={0.97}>
+                <Icon name="edit" size={15} color={colors.primary} />
+                <Text style={styles.addMerchTxt}>Poner el costo a mis prendas</Text>
+              </PressableScale>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.merchTotal, { color: fin.costMarginPct >= 0 ? colors.success : colors.danger }]}>
+                {Math.round(fin.costMarginPct * 100)}%
+              </Text>
+              <Text style={styles.muted}>
+                De cada $100 que vendes, {Math.round(fin.costMarginPct * 100)} pesos son ganancia después de lo que te
+                costó cada prenda.
+              </Text>
+              {fin.costCoverage < 0.99 && (
+                <>
+                  <Text style={[styles.muted, { marginTop: spacing.sm, color: colors.clay }]}>
+                    Calculado con el {Math.round(fin.costCoverage * 100)}% de tus ventas (las prendas que tienen costo).
+                    Ponle costo a las demás para que sea exacto.
+                  </Text>
+                  <PressableScale style={styles.addMerch} onPress={() => router.push('/inventory')} to={0.97}>
+                    <Icon name="edit" size={15} color={colors.primary} />
+                    <Text style={styles.addMerchTxt}>Completar costos en Inventario</Text>
+                  </PressableScale>
+                </>
+              )}
+            </>
+          )}
+        </Animated.View>
+
         {/* Punto de equilibrio */}
         <Animated.View entering={FadeInDown.duration(480).delay(210)} style={[styles.card, { marginTop: spacing.lg }]}>
           <View style={styles.cardHead}>
@@ -280,13 +347,14 @@ function Finanzas() {
             <Text style={styles.muted}>
               {fin.expenses === 0
                 ? 'Aún no hay gastos en este periodo, así que ya estás en positivo.'
-                : 'Registra ventas para calcular cuánto necesitas vender.'}
+                : 'Para calcularlo necesito tu margen: ponle costo a tus prendas en Inventario o registra tus compras de mercancía.'}
             </Text>
           ) : (
             <>
               <Text style={styles.muted}>
                 Para cubrir tus gastos de {formatMoney(fin.expenses)} necesitas vender{' '}
-                <Text style={styles.bold}>{formatMoney(fin.breakEvenRevenue ?? 0)}</Text>.
+                <Text style={styles.bold}>{formatMoney(fin.breakEvenRevenue ?? 0)}</Text>
+                {marginUsed !== null ? `, con tu margen de ${Math.round(marginUsed * 100)}%.` : '.'}
               </Text>
               <View style={styles.beTrack}>
                 <View
@@ -461,10 +529,14 @@ function FixedMonthCard({
   fixed,
   expenses,
   onPay,
+  onUndo,
+  onRemove,
 }: {
   fixed: FixedExpense[];
-  expenses: { fixedId?: string | null; date: number; amount: number }[];
+  expenses: { id: string; fixedId?: string | null; date: number; amount: number }[];
   onPay: (f: FixedExpense, amount: number, date: number) => void;
+  onUndo: (expenseId: string, concept: string, amount: number) => void;
+  onRemove: (f: FixedExpense) => void;
 }) {
   const now = new Date();
   const [month, setMonth] = useState(new Date(now.getFullYear(), now.getMonth(), 1).getTime());
@@ -543,6 +615,9 @@ function FixedMonthCard({
               ? `Todo pagado · ${formatMoney(paidTotal)}`
               : `${formatMoney(paidTotal)} pagado de ${formatMoney(totalMonth)} · faltan ${pending.length}`}
           </Text>
+          <Text style={styles.fixedHint}>
+            Los pendientes todavía no cuentan en tu balance: solo entran cuando los registras.
+          </Text>
           {rows.map(({ f, paid }) => (
             <View key={f.id} style={styles.fixedRow}>
               <View style={[styles.catDot, { backgroundColor: categoryColor(f.category) }]} />
@@ -557,6 +632,9 @@ function FixedMonthCard({
                     <Icon name="check" size={11} color={colors.success} strokeWidth={3} />
                     <Text style={styles.paidTxt}>Pagado</Text>
                   </View>
+                  <PressableScale style={styles.undoBtn} onPress={() => onUndo(paid.id, f.concept, paid.amount)} to={0.94}>
+                    <Text style={styles.undoTxt}>Deshacer</Text>
+                  </PressableScale>
                 </View>
               ) : editing === f.id ? (
                 <View style={styles.editWrap}>
@@ -585,6 +663,11 @@ function FixedMonthCard({
                     <Text style={styles.payTxt}>Registrar</Text>
                   </PressableScale>
                 </View>
+              )}
+              {editing !== f.id && (
+                <PressableScale style={styles.rmFixed} onPress={() => onRemove(f)} to={0.85}>
+                  <Icon name="trash" size={16} color={colors.textSubtle} />
+                </PressableScale>
               )}
             </View>
           ))}
@@ -823,6 +906,10 @@ const styles = StyleSheet.create({
   amtInput: { flex: 1, minWidth: 0, fontFamily: fonts.bold, fontSize: 14, color: colors.text, padding: 0, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null) },
   okBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
   noBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  fixedHint: { ...type.caption, color: colors.textSubtle, marginBottom: spacing.sm, lineHeight: 16 },
+  undoBtn: { marginTop: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.dangerSoft },
+  undoTxt: { fontFamily: fonts.bold, fontSize: 11, color: colors.danger },
+  rmFixed: { padding: 6, marginLeft: 2 },
   payAll: { backgroundColor: colors.primarySoft, borderRadius: radius.md, paddingVertical: spacing.md, alignItems: 'center', marginTop: spacing.sm },
   payAllTxt: { fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
   addFixedBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, paddingHorizontal: spacing.lg, paddingVertical: 10, borderRadius: radius.pill, marginTop: 4 },

@@ -205,6 +205,11 @@ function ProductRow({
               <Text style={styles.varTxt}>variable</Text>
             </View>
           )}
+          {showCostAlert && product.cost <= 0 && (
+            <View style={styles.noCostBadge}>
+              <Text style={styles.noCostTxt}>sin costo</Text>
+            </View>
+          )}
 
         </View>
       </View>
